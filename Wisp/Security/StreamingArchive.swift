@@ -11,12 +11,36 @@ extension Vault {
 }
 #endif
 
+struct ArchiveEntryNames {
+    private var names: Set<String> = []
+    private var nextSuffix: [String: Int] = [:]
+    var count: Int { names.count }
+
+    mutating func insert(base: String, suffix: String) -> Data {
+        // Common titles can repeat thousands of times. Resume after the last collision,
+        // while still checking for explicitly named entries such as "Receipt (2)".
+        let name = base + suffix
+        let key = name.precomposedStringWithCanonicalMapping.lowercased()
+        if names.insert(key).inserted { return Data(name.utf8) }
+        var index = nextSuffix[key] ?? 2
+        while true {
+            let candidate = "\(base) (\(index))\(suffix)"
+            index += 1
+            if names.insert(candidate.precomposedStringWithCanonicalMapping.lowercased()).inserted {
+                nextSuffix[key] = index
+                return Data(candidate.utf8)
+            }
+        }
+    }
+}
+
 /// Store-only ZIP keeps PDF and image bytes unchanged. Only the central directory stays in memory.
 struct StreamingArchive {
     static func export(_ entries: [(String, UUID)], files: VaultFiles, keys: VaultSecrets,
                        sizes: [UUID: UInt64], to url: URL) throws {
         guard !entries.isEmpty, url.isFileURL else { throw VaultError.storage }
         do {
+            try files.checkObjectsDirectory()
             let parent = url.deletingLastPathComponent()
             let attributes = try parent.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard attributes.isDirectory == true, attributes.isSymbolicLink != true else { throw VaultError.storage }
@@ -24,11 +48,11 @@ struct StreamingArchive {
             var needed: UInt64 = 0
             for (_, id) in entries {
                 guard let size = sizes[id] else { throw VaultError.damaged }
-                guard UInt64.max - needed > size + 512 else { throw VaultError.noSpace }
+                guard size <= UInt64.max - 512, needed <= UInt64.max - (size + 512) else { throw VaultError.noSpace }
                 needed += size + 512
             }
             try VaultFiles.availableSpace(for: url, needed: needed)
-            try VaultFiles.write(url) { output in
+            try VaultFiles.write(url, plaintextExport: true) { output in
                 var archive = StreamingArchive(output: output)
                 for (name, id) in entries {
                     guard let size = sizes[id] else { throw VaultError.damaged }
@@ -40,32 +64,32 @@ struct StreamingArchive {
     }
     let output: FileHandle
     private var directory = Data()
-    private var names: Set<String> = []
+    private var names = ArchiveEntryNames()
     private var needs64 = false
 
     init(output: FileHandle) { self.output = output }
 
-    private mutating func leaf(_ name: String, id: UUID) -> Data {
+    private mutating func leaf(_ name: String) -> Data {
         let source = name as NSString
-        let ext = String(source.pathExtension.filter { $0.isLetter || $0.isNumber }.prefix(12))
+        let ext = String(source.pathExtension.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(12))
         let suffix = ext.isEmpty ? "" : "." + ext
         var base = source.deletingPathExtension.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         let unsafe = CharacterSet(charactersIn: "/\\:<>|?*\"").union(.controlCharacters)
-        if base.isEmpty || base.utf8.count > 140 || base.rangeOfCharacter(from: unsafe) != nil ||
-            (UUID(uuidString: base) == nil && base.range(of: #"[0-9]([ .-]?[0-9]){4}"#, options: .regularExpression) != nil) {
-            base = id.uuidString
+        if base.isEmpty || base.utf8.count > 140 || base.rangeOfCharacter(from: unsafe) != nil {
+            base = "Document"
         }
-        var candidate = base + suffix
-        var index = 2
-        while !names.insert(candidate.precomposedStringWithCanonicalMapping.lowercased()).inserted {
-            candidate = "\(base) (\(index))\(suffix)"
-            index += 1
+        #if !WISP_RECOVERY_TOOL
+        // The standalone reader generates only numbered labels, including for entries past 9,999.
+        // For user-supplied titles, never substitute a stable vault object identifier.
+        if UUID(uuidString: base) != nil || base.range(of: #"[0-9]([ .-]?[0-9]){4}"#, options: .regularExpression) != nil {
+            base = "Document"
         }
-        return Data(candidate.utf8)
+        #endif
+        return names.insert(base: base, suffix: suffix)
     }
 
     mutating func append(_ name: String, id: UUID, file: URL, encodedLength: UInt64, keys: VaultSecrets) throws {
-        let bytes = leaf(name, id: id)
+        let bytes = leaf(name)
         let offset = try output.offset()
         guard try VaultFiles.length(file) == encodedLength else { throw VaultError.damaged }
         let source = try FileHandle(vaultReading: file)

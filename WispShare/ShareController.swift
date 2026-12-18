@@ -9,42 +9,74 @@ import AppKit
 typealias BaseController = NSViewController
 #endif
 
+// Keep the original provider order for this request. A retry must leave already
+// sealed copies alone, even if the main app has since consumed them.
+@MainActor final class ShareBatch {
+    private var pending: [NSItemProvider]
+    private var queued = 0
+    private var saving = false
+
+    init(_ providers: [NSItemProvider]) { pending = providers }
+
+    func save(to directory: URL) async throws -> (queued: Int, remaining: Int) {
+        guard !saving, (1...25).contains(pending.count + queued) else { throw CocoaError(.fileReadUnknown) }
+        saving = true
+        defer { saving = false }
+        var failed = [NSItemProvider]()
+        for provider in pending {
+            do {
+                try await Self.enqueue(provider, at: directory)
+                queued += 1
+            } catch { failed.append(provider) }
+        }
+        pending = failed
+        return (queued, pending.count)
+    }
+
+    static func representation(for provider: NSItemProvider) throws -> (type: String, filename: String) {
+        for identifier in provider.registeredTypeIdentifiers {
+            guard let type = UTType(identifier),
+                  let ext = type.preferredFilenameExtension?.lowercased(),
+                  ShareInbox.supported.contains(ext),
+                  let canonical = UTType(filenameExtension: ext), type.conforms(to: canonical) else { continue }
+            let leaf = ((provider.suggestedName ?? "Shared document") as NSString).lastPathComponent as NSString
+            let suffix = leaf.pathExtension.lowercased()
+            let base = ShareInbox.supported.contains(suffix) ? leaf.deletingPathExtension : leaf as String
+            let stem = base.isEmpty || base.utf8.count > 1000 || base == "." || base == ".." ? "Shared document" : base
+            let actual = ShareInbox.supported.contains(suffix) && UTType(filenameExtension: suffix) == canonical ? suffix : ext
+            return (identifier, stem + "." + actual)
+        }
+        throw CocoaError(.fileReadUnsupportedScheme)
+    }
+
+    private static func enqueue(_ provider: NSItemProvider, at directory: URL) async throws {
+        let (type, filename) = try representation(for: provider)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { source, _ in
+                do {
+                    guard let source else { throw CocoaError(.fileReadUnknown) }
+                    let data = try ShareInbox.readFile(source)
+                    try ShareInbox.enqueue(.init(name: filename, data: data), at: directory)
+                    continuation.resume()
+                } catch { continuation.resume(throwing: error) }
+            }
+        }
+    }
+}
+
 final class ShareController: BaseController {
+    private var batch: ShareBatch?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         let screen = InboxView { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         } save: { [weak self] in
-            guard let items = self?.extensionContext?.inputItems as? [NSExtensionItem],
-                  let url = ShareInbox.directory else { throw CocoaError(.fileNoSuchFile) }
-            let providers = items.flatMap { $0.attachments ?? [] }
-            guard !providers.isEmpty else { throw CocoaError(.fileReadUnknown) }
-            for provider in providers {
-                let type = provider.registeredTypeIdentifiers.first { value in
-                    guard let type = UTType(value) else { return false }
-                    return ShareInbox.types.contains(where: { type.conforms(to: $0) })
-                }
-                guard let type, let ext = UTType(type)?.preferredFilenameExtension else {
-                    throw CocoaError(.fileReadUnsupportedScheme)
-                }
-                let name = ((provider.suggestedName ?? "Shared document") as NSString).lastPathComponent
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    _ = provider.loadFileRepresentation(forTypeIdentifier: type) { source, _ in
-                        do {
-                            guard let source else { throw CocoaError(.fileReadUnknown) }
-                            let size = try source.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? .max
-                            guard size > 0, size <= 24 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
-                            let data = try Data(contentsOf: source, options: .mappedIfSafe)
-                            let filename = ShareInbox.supported.contains((name as NSString).pathExtension.lowercased()) ? name : name + "." + ext
-                            guard ShareInbox.supported.contains((filename as NSString).pathExtension.lowercased()) else {
-                                throw CocoaError(.fileReadUnsupportedScheme)
-                            }
-                            try ShareInbox.enqueue(.init(name: filename, data: data), at: url)
-                            continuation.resume()
-                        } catch { continuation.resume(throwing: error) }
-                    }
-                }
-            }
+            guard let self, let url = ShareInbox.directory,
+                  let items = self.extensionContext?.inputItems as? [NSExtensionItem] else { throw CocoaError(.fileNoSuchFile) }
+            let batch = self.batch ?? ShareBatch(items.flatMap { $0.attachments ?? [] })
+            self.batch = batch
+            return try await batch.save(to: url)
         }
         #if os(iOS)
         let host = UIHostingController(rootView: screen)
@@ -75,23 +107,29 @@ final class ShareController: BaseController {
 
 private struct InboxView: View {
     let finish: () -> Void
-    let save: () async throws -> Void
+    let save: () async throws -> (queued: Int, remaining: Int)
     @State private var busy = false
+    @State private var queued = 0
     @State private var issue: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Wisp").font(.largeTitle.bold())
             Text(issue ?? "Save an encrypted copy. Unlock Wisp to finish importing.")
             HStack {
-                Button("Cancel", action: finish)
+                Button(queued == 0 ? "Cancel" : "Done", action: finish)
                 Spacer()
-                Button(busy ? "Saving…" : "Save to Wisp") {
+                Button(busy ? "Saving…" : (issue == nil ? "Save to Wisp" : "Retry failed files")) {
+                    guard !busy else { return }
                     busy = true
                     Task {
-                        do { try await save(); finish() }
-                        catch {
-                            issue = "Some files could not be queued. Open and unlock Wisp first. For files above 24 MB use Import in Wisp."
-                            busy = false
+                        defer { busy = false }
+                        do {
+                            let result = try await save()
+                            queued = result.queued
+                            if result.remaining == 0 { finish(); return }
+                            issue = "Queued \(queued). Failed \(result.remaining). Unlock Wisp first. Use Import in Wisp for supported files above 24 MB."
+                        } catch {
+                            issue = "Open and unlock Wisp first. Share up to 25 supported files at a time."
                         }
                     }
                 }

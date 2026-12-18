@@ -5,15 +5,24 @@ import Foundation
 enum VaultBackup {
     private static let magic = Data("WISPB01\n".utf8)
 
+    // Header, two counts and the final MAC. Each object adds a UUID and a length.
+    private static func archiveSize(catalogBytes: Int, sizes: [UUID: UInt64]) throws -> UInt64 {
+        var total = UInt64(catalogBytes) + 56
+        for size in sizes.values {
+            guard size <= UInt64.max - 44, total <= UInt64.max - (size + 44) else {
+                throw VaultError.damaged
+            }
+            total += size + 44
+        }
+        return total
+    }
+
     static func write<State>(to url: URL, files: VaultFiles, secrets: VaultSecrets,
                              catalog: VaultCatalog<State>) throws {
+        try files.checkObjectsDirectory()
         let encoded = try secrets.encode(catalog)
         var mac = HMAC<SHA256>(key: secrets.derive("backup"))
-        var needed = UInt64(encoded.count + 56)
-        for size in catalog.sizes.values {
-            guard UInt64.max - needed > size + 44 else { throw VaultError.noSpace }
-            needed += size + 44
-        }
+        let needed = try archiveSize(catalogBytes: encoded.count, sizes: catalog.sizes)
         try VaultFiles.availableSpace(for: url, needed: needed)
         try VaultFiles.write(url) { output in
             func append(_ bytes: Data) throws {
@@ -54,6 +63,10 @@ enum VaultBackup {
         let envelope = try VaultEnvelope.decode(encoded)
         let secrets = try VaultSecrets.recover(envelope.header, key: recoveryKey)
         let catalog: VaultCatalog<State> = try secrets.decode(envelope)
+        // Reject truncation and trailing data before allocating any staging files.
+        guard try archiveSize(catalogBytes: encoded.count, sizes: catalog.sizes) == length else {
+            throw VaultError.damaged
+        }
         var mac = HMAC<SHA256>(key: secrets.derive("backup"))
         mac.update(data: magic)
         mac.update(data: catalogSize.vaultBytes)
@@ -65,7 +78,10 @@ enum VaultBackup {
         }
         var pending = catalog.sizes
         guard try UInt64(vaultBytes: read(8)) == pending.count else { throw VaultError.damaged }
-        if let staging { try VaultFiles.availableSpace(for: staging.catalog, needed: length) }
+        if let staging {
+            try staging.checkObjectsDirectory()
+            try VaultFiles.availableSpace(for: staging.catalog, needed: length)
+        }
         for _ in 0..<catalog.sizes.count {
             guard let id = UUID(uuidString: String(decoding: try read(36), as: UTF8.self)),
                   let expectedLength = pending.removeValue(forKey: id),

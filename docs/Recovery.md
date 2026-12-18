@@ -19,6 +19,8 @@ An encrypted `.wisp` file contains a snapshot of the committed library including
 - **Destination already has a vault.** Restore and join refuse to overwrite an existing vault. Keep each installation intact, make and verify an independent backup of each one, and test restoration in a fresh installation or a separate Mac user account. To transfer selected versions into another library, export them and explicitly import them there.
 - **Key lost but Wisp still opens.** Keep that device. Export all required versions using the steps below, check the extracted files, and create a new vault with a new verified recovery key elsewhere. Wisp cannot display the original key again. Losing both access to the device key and the recovery key makes the ciphertext unreadable.
 
+A backup restore preserves deletion dates. Wisp pauses automatic removal on that installation for seven calendar days after the restore, even across relaunches. Inspect **Recently Deleted** immediately and restore anything needed. After the pause, the usual 30-day check applies on unlock. Permanent deletion is still possible during the pause. The pause does not override incoming sync deletions.
+
 Deletion and correction can propagate through sync. Restoring an old copy and then turning sync back on can reconcile older revisions against newer deletion records. Inspect the restored library offline and export any needed versions first. Sync is separate from backup.
 
 ## Retrieve files without Wisp

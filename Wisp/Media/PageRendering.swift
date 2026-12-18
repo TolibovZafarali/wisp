@@ -19,13 +19,19 @@ struct RenderedPage {
         self.size = source.rotationAngle % 180 == 0 ? crop.size : CGSize(width: crop.height, height: crop.width)
     }
 
-    /// Redactions are fractions in top-left display coordinates. Apply them in an opaque,
-    /// fresh bitmap, never to a PDF context that might retain the text or source pixels.
-    func bitmap(dpi: CGFloat = 300, maxSide: CGFloat = 8192, removing regions: [CGRect] = []) throws -> CGImage {
-        let scale = min(dpi / 72, maxSide / max(size.width, size.height), sqrt(20_000_000 / (size.width * size.height)))
+    func rasterSize(dpi: CGFloat = 300, maxSide: CGFloat = 8192) throws -> (width: Int, height: Int) {
+        guard dpi.isFinite, maxSide.isFinite else { throw MediaFailure.tooLarge }
+        let scale = min(dpi / 72, min(8192, maxSide) / max(size.width, size.height), sqrt(20_000_000 / (size.width * size.height)))
         guard scale.isFinite, scale > 0 else { throw MediaFailure.tooLarge }
         let width = max(1, Int((size.width * scale).rounded()))
         let height = max(1, Int((size.height * scale).rounded()))
+        return (width, height)
+    }
+
+    /// Redactions are fractions in top-left display coordinates. Apply them in an opaque,
+    /// fresh bitmap, never to a PDF context that might retain the text or source pixels.
+    func bitmap(dpi: CGFloat = 300, maxSide: CGFloat = 8192, removing regions: [CGRect] = []) throws -> CGImage {
+        let (width, height) = try rasterSize(dpi: dpi, maxSide: maxSide)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                       bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
@@ -58,10 +64,13 @@ struct RenderedPage {
     }
 
     static func normalized(_ region: CGRect) throws -> CGRect {
-        guard region.minX.isFinite, region.minY.isFinite, region.maxX.isFinite, region.maxY.isFinite,
-              !region.isEmpty, region.minX >= 0, region.minY >= 0,
+        guard region.origin.x.isFinite, region.origin.y.isFinite,
+              region.size.width > 0, region.size.height > 0,
+              region.minX >= 0, region.minY >= 0, region.minX < 1, region.minY < 1,
               region.maxX <= 1.000001, region.maxY <= 1.000001 else { throw MediaFailure.invalidRegion }
-        return region.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let clipped = region.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !clipped.isEmpty else { throw MediaFailure.invalidRegion }
+        return clipped
     }
 }
 
@@ -93,10 +102,11 @@ struct PDFExport: Sendable {
         let document = try PDFTools.open(data, password: password)
         guard document.allowsCopying else { throw MediaFailure.restricted }
         let pages = try PDFTools.pageIndices(selection, count: document.pageCount)
-        let sanitizing = redactions.values.contains { !$0.isEmpty }
+        let sanitizing = !redactions.isEmpty
         if sanitizing {
             // Never fall back to a source page or an unredacted export on invalid input.
-            guard Set(redactions.keys).isSubset(of: pages) else { throw MediaFailure.invalidRegion }
+            guard Set(redactions.keys).isSubset(of: pages),
+                  !redactions.values.contains(where: { $0.isEmpty }) else { throw MediaFailure.invalidRegion }
             for region in redactions.values.joined() { _ = try RenderedPage.normalized(region) }
         }
         if format == .pdf {

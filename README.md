@@ -34,6 +34,7 @@ A private document library for iPhone and Mac. Wisp uses a SwiftUI interface, a 
 
 ## Documentation
 
+- [Security, reliability and readiness review](docs/Review.md)
 - [Feature checklist and remaining limits](docs/Progress.md)
 - [Installation, optional capabilities and operating costs](docs/Installation.md)
 - [Build results and physical-device checklist](docs/Testing.md)

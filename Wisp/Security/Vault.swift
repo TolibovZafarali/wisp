@@ -207,6 +207,7 @@ actor Vault<State: VaultState> {
     }
 
     private func openCatalog(_ envelope: VaultEnvelope, keys: VaultSecrets) throws -> VaultCatalog<State> {
+        try files.checkObjectsDirectory()
         let catalog: VaultCatalog<State> = try keys.decode(envelope)
         if catalog.migratedFrom != nil {
             for (id, length) in catalog.sizes {
@@ -228,6 +229,7 @@ actor Vault<State: VaultState> {
         let id = UUID()
         var offset = data.startIndex
         do {
+            try files.checkObjectsDirectory()
             pending[id] = try VaultBlob.write(to: files.object(id), id: id, secrets: keys, size: UInt64(data.count)) { count in
                 defer { offset += count }
                 return data.subdata(in: offset..<(offset + count))
@@ -245,6 +247,7 @@ actor Vault<State: VaultState> {
         let (keys, _) = try unlocked()
         let id = UUID()
         do {
+            try files.checkObjectsDirectory()
             let size = try VaultFiles.length(file)
             let input = try FileHandle(vaultReading: file)
             defer { try? input.close() }
@@ -294,6 +297,7 @@ actor Vault<State: VaultState> {
     func verifyIntegrity() throws {
         let (keys, catalog) = try unlocked()
         do {
+            try files.checkObjectsDirectory()
             let disk: VaultCatalog<State> = try keys.decode(VaultEnvelope.load(files))
             guard disk.revision == catalog.revision else { throw VaultError.changed }
             for (id, length) in disk.sizes {
@@ -310,6 +314,13 @@ actor Vault<State: VaultState> {
         try verifyIntegrity()
         do {
             let manager = FileManager.default
+            // Catalog/checkpoint writes share the vault actor. No live write is in flight here.
+            for url in try manager.contentsOfDirectory(at: files.directory, includingPropertiesForKeys: [])
+                where url.lastPathComponent.hasPrefix(".partial-") {
+                try Task.checkCancellation()
+                _ = try VaultFiles.length(url)
+                try manager.removeItem(at: url)
+            }
             for url in try manager.contentsOfDirectory(at: files.objects, includingPropertiesForKeys: []) {
                 try Task.checkCancellation()
                 if let id = UUID(uuidString: url.lastPathComponent), catalog.sizes[id] == nil, pending[id] == nil {
@@ -347,6 +358,7 @@ actor Vault<State: VaultState> {
             let (keys, catalog): (VaultSecrets, VaultCatalog<State>) = try VaultBackup.verify(
                 at: url, recoveryKey: key, staging: staged
             )
+            try VaultFiles.write(Data(), to: staged.restoreMarker)
             try install(staged, keys: keys, catalog: catalog, auth: auth)
             return catalog.state
         } catch { throw VaultError.safe(error) }

@@ -6,19 +6,16 @@ enum WispZIP {
     static func archive(_ entries: [(String, Data)]) throws -> Data {
         guard !entries.isEmpty, entries.count < Int(UInt16.max) else { throw LibraryError.archive }
         var output = Data(), directory = Data()
-        var names = Set<String>()
+        var names = ArchiveEntryNames()
         for (index, entry) in entries.enumerated() {
+            try Task.checkCancellation()
             let original = entry.0 as NSString
-            let ext = String(original.pathExtension.filter { $0.isLetter || $0.isNumber }.prefix(10))
-            let base = original.deletingPathExtension.safeLabel
-            let stem = base.isEmpty ? "Document \(index + 1)" : base
+            let ext = String(original.pathExtension.filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(10))
+            let raw = original.deletingPathExtension
+            let base = raw.utf8.count <= 255 ? raw.safeLabel : ""
+            let stem = base.isEmpty || base.utf8.count > 200 ? "Document \(index + 1)" : base
             let suffix = ext.isEmpty ? "" : ".\(ext)"
-            var name = stem + suffix, number = 2
-            while !names.insert(name.lowercased()).inserted {
-                name = "\(stem) (\(number))\(suffix)"
-                number += 1
-            }
-            let bytes = Data(name.utf8)
+            let bytes = names.insert(base: stem, suffix: suffix)
             let data = entry.1
             guard output.count + data.count + bytes.count + 30 < Int(UInt32.max) else { throw LibraryError.archive }
             let crc = data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in

@@ -131,6 +131,18 @@ struct FilterPanel: View {
     }
 }
 
+extension DocumentMetadata {
+    func editedDates(calendar: Calendar = .current) -> Self? {
+        if let issueDate, let expirationDate,
+           calendar.compare(issueDate, to: expirationDate, toGranularity: .day) == .orderedDescending { return nil }
+        // Date-only pickers can retain an invisible time. Match the local noon used for extracted dates.
+        var result = self
+        result.issueDate = issueDate.map { calendar.date(bySettingHour: 12, minute: 0, second: 0, of: $0) ?? $0 }
+        result.expirationDate = expirationDate.map { calendar.date(bySettingHour: 12, minute: 0, second: 0, of: $0) ?? $0 }
+        return result
+    }
+}
+
 struct DetailsEditor: View {
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
@@ -191,11 +203,13 @@ struct DetailsEditor: View {
             Button("Save details") {
                 Task {
                     guard document.title.trimmed == document.title.safeLabel else { issue = "Use a short title without private identifiers or path characters."; return }
-                    if let date = document.metadata.issueDate, let end = document.metadata.expirationDate, date > end {
+                    guard let metadata = document.metadata.editedDates() else {
                         issue = "Check the order of the issue and expiration dates."; return
                     }
                     if let year = document.metadata.year, !(1000...9999).contains(year) { issue = "Enter a four-digit year."; return }
-                    do { try await library.saveDetails(document, remember: remember); dismiss() }
+                    var edited = document
+                    edited.metadata = metadata
+                    do { try await library.saveDetails(edited, remember: remember); dismiss() }
                     catch { issue = error.localizedDescription }
                 }
             }.buttonStyle(MediaButtonStyle(primary: true)).disabled(document.title.trimmed.isEmpty)

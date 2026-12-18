@@ -8,6 +8,8 @@ struct DocumentDetail: View {
     @Environment(Library.self) private var library
     @Environment(Browser.self) private var browser
     @State private var source: Data?
+    @State private var sourceVersion: UUID?
+    @State private var confirmSearchable = false
     @State private var password = ""
     @State private var requiresPassword = false
     @State private var previewError: String?
@@ -50,12 +52,23 @@ struct DocumentDetail: View {
             }
             .sheet(item: $output) { TransferPanel(item: $0) }
             .fileImporter(isPresented: $replace, allowedContentTypes: ShareInbox.types) { result in
-                if case .success(let url) = result {
+                switch result {
+                case .failure(let failure): library.report(failure)
+                case .success(let url):
+                    let token = library.session
                     run {
+                        try library.requireOpen(token)
                         let version = try await FileIO.version(file: url, vault: library.vault)
+                        try library.requireOpen(token)
                         try await library.insert([version], replacing: id, expected: doc.current?.id)
                     }
                 }
+            }
+            .confirmationDialog("Create a copy without the PDF password?", isPresented: $confirmSearchable, titleVisibility: .visible) {
+                Button("Create searchable PDF") { makeSearchable(doc) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The original stays in your vault. Anyone who receives the new searchable copy can read it.")
             }
             .alert("Document", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK") { error = nil }
@@ -89,7 +102,10 @@ struct DocumentDetail: View {
                         run { try await library.reprocess(id, password: password, force: true) }
                     }.disabled(doc.pending)
                     if isMedia(doc.current?.ext ?? "") {
-                        Button("Create searchable PDF", systemImage: "doc.text.magnifyingglass") { makeSearchable(doc) }
+                        Button("Create searchable PDF", systemImage: "doc.text.magnifyingglass") {
+                            if password.isEmpty { makeSearchable(doc) }
+                            else { confirmSearchable = true }
+                        }.disabled(requiresPassword)
                     }
                     Button("Export original", systemImage: "arrow.down.doc") {
                         run { output = try await library.transfer(doc, original: true) }
@@ -133,6 +149,7 @@ struct DocumentDetail: View {
             VStack(spacing: 14) {
                 Text("Password-protected PDF").font(.headline)
                 SecureField("Document password", text: $password).wispField()
+                Text("After opening, recognized text and the preview thumbnail can be available inside the unlocked vault without this password.").font(.footnote)
                 if let previewError { Text(previewError).font(.callout) }
                 Button("Open document") {
                     Task { await load(doc, with: password) }
@@ -140,7 +157,7 @@ struct DocumentDetail: View {
             }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let previewError {
             Text(previewError).frame(maxWidth: .infinity, maxHeight: .infinity).padding()
-        } else if let source, let current = doc.current {
+        } else if let source, let current = doc.current, current.id == sourceVersion {
             if doc.deleted == nil {
                 MediaViewer(data: source, password: password, quality: library.preferences.quality,
                             format: library.preferences.format, recognizedPages: doc.pages) { updated in
@@ -161,7 +178,9 @@ struct DocumentDetail: View {
     private func isMedia(_ ext: String) -> Bool { ext == "pdf" || UTType(filenameExtension: ext)?.conforms(to: .image) == true }
 
     private func load(_ doc: Document, with key: String = "") async {
+        let token = library.session
         source = nil
+        sourceVersion = nil
         previewError = nil
         requiresPassword = false
         password = key
@@ -171,32 +190,44 @@ struct DocumentDetail: View {
             let original = try await library.vault.read(file.id)
             if isMedia(file.ext) {
                 if file.ext == "pdf" { try await MediaWork.run { _ = try PDFTools.open(original, password: key) } }
-                try Task.checkCancellation()
+                try library.requireOpen(token)
+                guard library.state.document(id)?.current?.id == file.id else { return }
+                sourceVersion = file.id
                 source = original
                 if !key.isEmpty && doc.pages.isEmpty { try await library.reprocess(doc.id, password: key) }
             } else {
                 let pages: [String]
                 if doc.pages.isEmpty { pages = try await DocumentProcessor.extract(data: original, extension: file.ext) }
                 else { pages = doc.pages }
-                source = try await MediaWork.run { try FileIO.textPDF(pages.joined(separator: "\n\n")) }
+                let preview = try await MediaWork.run { try FileIO.textPDF(pages.joined(separator: "\n\n")) }
+                try library.requireOpen(token)
+                guard library.state.document(id)?.current?.id == file.id else { return }
+                sourceVersion = file.id
+                source = preview
             }
         } catch MediaFailure.locked {
+            guard !Task.isCancelled, library.session == token, library.state.document(id)?.current?.id == file.id else { return }
             requiresPassword = true
             if !key.isEmpty { previewError = "Check the password and try again." }
         } catch is CancellationError {
         } catch {
+            guard !Task.isCancelled, library.session == token, library.state.document(id)?.current?.id == file.id else { return }
             previewError = "Preview unavailable. The original remains in the vault. Use Document actions to export it."
         }
     }
 
     private func makeSearchable(_ doc: Document) {
         guard let file = doc.current else { return }
+        let token = library.session
         run {
+            try library.requireOpen(token)
             progress = "Preparing searchable copy…"
             defer { progress = nil }
             guard file.byteCount <= 256 * 1024 * 1024 else { throw LibraryError.size }
             let bytes = try await library.vault.read(file.id)
             let pdf = try await DocumentProcessor.searchablePDF(data: bytes, extension: file.ext, password: password)
+            try library.requireOpen(token)
+            guard library.state.document(id)?.current?.id == file.id else { throw LibraryError.busy }
             output = TransferItem(bytes: pdf, title: doc.title, ext: "pdf")
         }
     }
@@ -242,8 +273,7 @@ private struct TextPanel: View {
                         #if os(iOS)
                         UIPasteboard.general.setItems([[UTType.plainText.identifier: page]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
                         #else
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(page, forType: .string)
+                        PrivateClipboard.copy(page)
                         #endif
                     }.buttonStyle(MediaButtonStyle())
                 }
@@ -322,8 +352,10 @@ private struct Comparison: View {
         Task {
             do {
                 try await library.update { state in
-                    guard let latest = state.document(document.id), latest.current == document.current,
-                          state.document(other.id)?.current == other.current else { throw LibraryError.busy }
+                    guard let latest = state.document(document.id), latest.deleted == nil,
+                          latest.current == document.current, latest.similarID == document.similarID,
+                          let existing = state.document(other.id), existing.deleted == nil,
+                          existing.current == other.current else { throw LibraryError.busy }
                     if choice == .replace {
                         state.change([other.id]) { record in
                             for version in latest.versions { record.append(version) }

@@ -32,14 +32,16 @@ struct DocumentDates {
         let values = captures(pattern, text)
         let parsed = values.compactMap(parse)
         let distinct = Set(parsed.map(\.date))
-        let labeled = text.range(of: label, options: .regularExpression) != nil
+        // An unreadable or short-form expiration can coexist with a valid one.
+        // Do not silently schedule the readable date and ignore the ambiguity.
+        let missingExpiration = label == expirationLabel && captures("(" + label + ")", text).count > values.count
         if distinct.isEmpty {
             // A model suggestion alone never establishes an expiration or triggers a reminder.
             let mentioned = suggestion.map { !$0.isEmpty && text.localizedCaseInsensitiveContains($0) } ?? false
-            return (nil, mentioned || labeled && !values.isEmpty)
+            return (nil, mentioned || missingExpiration || !values.isEmpty)
         }
         guard distinct.count == 1 else { return (nil, true) }
-        return (distinct.first, parsed.contains(where: \.ambiguous) || parsed.count != values.count)
+        return (distinct.first, missingExpiration || parsed.contains(where: \.ambiguous) || parsed.count != values.count)
     }
 
     private static func captures(_ pattern: String, _ text: String) -> [String] {

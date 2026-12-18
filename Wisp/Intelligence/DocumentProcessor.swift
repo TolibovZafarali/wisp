@@ -42,6 +42,7 @@ enum DocumentProcessor {
         guard total <= 10_000 else { throw ExtractionError.tooLarge }
         var pages = resuming.count <= total ? resuming : []
         var length = pages.reduce(0) { $0 + $1.utf8.count }
+        guard length <= textLimit else { throw ExtractionError.tooLarge }
         for index in pages.count..<total {
             try Task.checkCancellation()
             let text: String
@@ -205,7 +206,9 @@ enum DocumentProcessor {
 
         var digitalText: String {
             guard case .pdf(let page) = self else { return "" }
-            return page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return autoreleasepool {
+                page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            }
         }
 
         var bounds: CGRect {

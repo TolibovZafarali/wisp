@@ -73,6 +73,23 @@ struct LibraryState: VaultState, Equatable {
         removedFolders.insert(id)
         preferences.filingRules = preferences.filingRules.filter { $0.value != id }
         for i in folders.indices where folders[i].parent == id {
+            let original = folders[i].name
+            if folders.contains(where: {
+                $0.parent == node.parent && $0.name.localizedCaseInsensitiveCompare(original) == .orderedSame
+            }) {
+                // Reserve existing sibling names and the names of children still waiting to move.
+                var number = 2
+                var candidate: String
+                repeat {
+                    let suffix = " (\(number))"
+                    candidate = String(original.prefix(100 - suffix.count)) + suffix
+                    number += 1
+                } while folders.contains(where: {
+                    ($0.parent == node.parent || $0.parent == id) &&
+                        $0.name.localizedCaseInsensitiveCompare(candidate) == .orderedSame
+                })
+                folders[i].name = candidate
+            }
             folders[i].parent = node.parent
             folders[i].revision.advance()
         }
@@ -142,7 +159,13 @@ struct LibraryState: VaultState, Equatable {
         documents.removeAll { purged[$0.id] != nil }
     }
 
-    mutating func expire(at date: Date = Date()) {
+    static func restoreGraceEnd(_ restoredAt: Date?) -> Date? {
+        restoredAt.flatMap { Calendar.current.date(byAdding: .day, value: 7, to: $0) }
+    }
+
+    mutating func expire(at date: Date = Date(), restoredAt: Date? = nil) {
+        // Preserve original deletion dates but give a newly restored library time for inspection.
+        if let end = Self.restoreGraceEnd(restoredAt), date < end { return }
         let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: date) ?? .distantPast
         purge(Set(deleted.filter { ($0.deleted ?? date) <= cutoff && $0.problem != "Deletion conflict" }.map(\.id)))
     }
@@ -151,7 +174,13 @@ struct LibraryState: VaultState, Equatable {
         guard (1...2).contains(schema), Set(documents.map(\.id)).count == documents.count,
               (1...1440).contains(preferences.lockMinutes),
               Set(folders.map(\.id)).count == folders.count,
-              documents.allSatisfy({ !$0.versions.isEmpty && purged[$0.id] == nil }) else { throw LibraryError.version }
+              preferences.reminderDays.allSatisfy({ (0...36500).contains($0) }),
+              documents.allSatisfy({ doc in
+                  !doc.versions.isEmpty && purged[doc.id] == nil &&
+                  doc.versions.allSatisfy { $0.id != inboxKey && $0.byteCount > 0 } &&
+                  doc.reminderDays?.allSatisfy { (0...36500).contains($0) } != false &&
+                  doc.deleted?.timeIntervalSinceReferenceDate.isFinite != false
+              }) else { throw LibraryError.version }
         guard schema == 1 else { return self }
         // Rebuild derived paths from stable folder IDs. A manually confirmed filing
         // must never be moved by a delayed recognition result after the upgrade.
@@ -181,6 +210,10 @@ struct LibraryState: VaultState, Equatable {
         var nodes = Dictionary(uniqueKeysWithValues: local.folders.map { ($0.id, $0) })
         for other in remote.folders {
             guard let current = nodes[other.id] else { nodes[other.id] = other; continue }
+            if current.revision.id == other.revision.id {
+                nodes[other.id]?.revision.include(other.revision)
+                continue
+            }
             if current.revision.contains(other.revision) { continue }
             if other.revision.contains(current.revision) { nodes[other.id] = other; continue }
             var chosen = current.revision.id.uuidString > other.revision.id.uuidString ? current : other
@@ -212,10 +245,24 @@ struct LibraryState: VaultState, Equatable {
             }
             guard var current = docs[candidate.id] else { docs[candidate.id] = candidate; continue }
             let lastAccess = [current.opened, candidate.opened].compactMap { $0 }.max()
-            if !current.revision.contains(candidate.revision) {
+            if current.revision.id == candidate.revision.id {
+                // A peer may already have resolved a fork under our winning revision ID.
+                // Carry over its history and conflict flags even though the ID hasn't changed.
+                current.revision.include(candidate.revision)
+                let conflicts = [current.problem, candidate.problem]
+                if conflicts.contains("Deletion conflict") || conflicts.contains("Conflicting edits") {
+                    current.deleted = [current.deleted, candidate.deleted].compactMap { $0 }.max()
+                    current.problem = current.deleted == nil ? "Conflicting edits" : "Deletion conflict"
+                    current.needsReview = true
+                }
+                if current.pending, candidate.pending, current.current == candidate.current,
+                   current.recognitionRequest == candidate.recognitionRequest, candidate.pages.count > current.pages.count {
+                    current.pages = candidate.pages
+                }
+            } else if !current.revision.contains(candidate.revision) {
                 if candidate.revision.contains(current.revision) { current = candidate }
                 else {
-                    let deletion = current.deleted ?? candidate.deleted
+                    let deletion = [current.deleted, candidate.deleted].compactMap { $0 }.max()
                     var alternative = candidate
                     if candidate.revision.id.uuidString > current.revision.id.uuidString { swap(&current, &alternative) }
                     current.revision.include(alternative.revision)

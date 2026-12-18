@@ -143,6 +143,7 @@ private struct PageOrganizer: View {
     @State private var amended: Data?
     @State private var showFiles = false
     @State private var showCamera = false
+    @State private var protectedSource = false
     @State private var changed = false
     @State private var confirmDiscard = false
     @State private var task: Task<Void, Never>?
@@ -163,6 +164,10 @@ private struct PageOrganizer: View {
                 .padding(.horizontal, 14)
             }
             Divider()
+            if protectedSource && changed {
+                Text("The edited version will have no PDF password. The protected original stays in version history.")
+                    .font(.footnote).foregroundStyle(WispStyle.secondary).padding(.horizontal, 14)
+            }
             HStack(spacing: 8) {
                 MediaIcon("Add PDF or images", "folder.badge.plus") { showFiles = true }
                 #if os(iOS)
@@ -245,6 +250,7 @@ private struct PageOrganizer: View {
     private func reset() {
         do {
             let pdf = try PDFTools.open(data, password: password)
+            protectedSource = pdf.isEncrypted
             edits = (0..<pdf.pageCount).map { PageEdit(index: $0) }
             amended = nil
             changed = false

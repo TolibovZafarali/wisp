@@ -39,7 +39,7 @@ extension Vault {
         }
         guard let id = transfer.entries.first?.1, let size = catalog.sizes[id] else { throw VaultError.damaged }
         try VaultFiles.availableSpace(for: destination, needed: size)
-        try VaultFiles.write(destination) { output in
+        try VaultFiles.write(destination, plaintextExport: true) { output in
             try VaultBlob.read(files.object(id), id: id, secrets: keys, expected: size) { chunk in
                 try Task.checkCancellation()
                 try output.write(contentsOf: chunk)

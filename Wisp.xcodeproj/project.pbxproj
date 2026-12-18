@@ -56,10 +56,12 @@
                 INFOPLIST_FILE = "Configuration/Share-Info.plist";
                 INFOPLIST_PREPROCESS = YES;
                 INFOPLIST_PREPROCESSOR_DEFINITIONS = "WISP_SHARE=$(SHARE_ENABLED)";
-                SHARE_ENABLED = 0;
-                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
-                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Configuration/LocalMacShare.entitlements;
-                PRODUCT_BUNDLE_IDENTIFIER = app.wisp.Wisp.Share;
+                SHARE_ENABLED = "$(WISP_SERVICES)";
+                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "$(WISP_MAC_IDENTITY)";
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(WISP_MAC_SHARE_$(WISP_SERVICES))";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(WISP_PHONE_SHARE_$(WISP_SERVICES))";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(WISP_SHARE_FLAGS_$(WISP_SERVICES))";
+                PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID).Share";
                 PRODUCT_NAME = WispShare;
                 SKIP_INSTALL = YES;
             };
@@ -74,10 +76,12 @@
                 INFOPLIST_FILE = "Configuration/Share-Info.plist";
                 INFOPLIST_PREPROCESS = YES;
                 INFOPLIST_PREPROCESSOR_DEFINITIONS = "WISP_SHARE=$(SHARE_ENABLED)";
-                SHARE_ENABLED = 0;
-                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
-                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Configuration/LocalMacShare.entitlements;
-                PRODUCT_BUNDLE_IDENTIFIER = app.wisp.Wisp.Share;
+                SHARE_ENABLED = "$(WISP_SERVICES)";
+                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "$(WISP_MAC_IDENTITY)";
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(WISP_MAC_SHARE_$(WISP_SERVICES))";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(WISP_PHONE_SHARE_$(WISP_SERVICES))";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(WISP_SHARE_FLAGS_$(WISP_SERVICES))";
+                PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID).Share";
                 PRODUCT_NAME = WispShare;
                 SKIP_INSTALL = YES;
             };
@@ -103,6 +107,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+        B40000000000000000000014 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Configuration/Project.xcconfig; sourceTree = "<group>"; };
 		A10000000000000000000002 /* Wisp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Wisp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000002 /* WispTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WispTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A30000000000000000000002 /* WispUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = WispUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -203,6 +208,7 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000003 /* Wisp */,
+                B40000000000000000000014 /* Project.xcconfig */,
                 B40000000000000000000003 /* Transfer */,
 				B40000000000000000000004 /* WispShare */,
                 A20000000000000000000003 /* WispTests */,
@@ -351,13 +357,12 @@
 /* Begin XCBuildConfiguration section */
 		A00000000000000000000010 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = B40000000000000000000014;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-                WISP_APP_GROUP = group.app.wisp.Wisp;
-                WISP_CONTAINER = iCloud.app.wisp.Wisp;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_TESTABILITY = YES;
@@ -378,15 +383,16 @@
 		};
 		A00000000000000000000011 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = B40000000000000000000014;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
 				CODE_SIGN_STYLE = Automatic;
-                WISP_APP_GROUP = group.app.wisp.Wisp;
-                WISP_CONTAINER = iCloud.app.wisp.Wisp;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				"CODE_SIGN_INJECT_BASE_ENTITLEMENTS[sdk=macosx*]" = NO;
+				"ENABLE_HARDENED_RUNTIME[sdk=macosx*]" = YES;
 				ENABLE_NS_ASSERTIONS = NO;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				VALIDATE_PRODUCT = YES;
@@ -411,8 +417,10 @@
                 INFOPLIST_KEY_NSFaceIDUsageDescription = "Verify your identity before unlocking the encrypted vault.";
                 INFOPLIST_KEY_NSCameraUsageDescription = "Capture the pages you choose to scan into Wisp.";
                 INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Configuration/LocalMac.entitlements;
-                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(WISP_MAC_APP_$(WISP_SERVICES))";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(WISP_PHONE_APP_$(WISP_SERVICES))";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(WISP_APP_FLAGS_$(WISP_SERVICES))";
+                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "$(WISP_MAC_IDENTITY)";
                 INFOPLIST_FILE = Configuration/Wisp-Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -424,7 +432,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.wisp.Wisp;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
@@ -438,8 +446,10 @@
                 INFOPLIST_KEY_NSFaceIDUsageDescription = "Verify your identity before unlocking the encrypted vault.";
                 INFOPLIST_KEY_NSCameraUsageDescription = "Capture the pages you choose to scan into Wisp.";
                 INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = Configuration/LocalMac.entitlements;
-                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(WISP_MAC_APP_$(WISP_SERVICES))";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(WISP_PHONE_APP_$(WISP_SERVICES))";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(WISP_APP_FLAGS_$(WISP_SERVICES))";
+                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "$(WISP_MAC_IDENTITY)";
                 INFOPLIST_FILE = Configuration/Wisp-Info.plist;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -451,7 +461,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = app.wisp.Wisp;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
@@ -462,7 +472,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Wisp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Wisp";
-				PRODUCT_BUNDLE_IDENTIFIER = app.wisp.WispTests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)Tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
@@ -473,7 +483,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Wisp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Wisp";
-				PRODUCT_BUNDLE_IDENTIFIER = app.wisp.WispTests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)Tests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;
@@ -483,7 +493,7 @@
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
 				TEST_TARGET_NAME = Wisp;
-				PRODUCT_BUNDLE_IDENTIFIER = app.wisp.WispUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)UITests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
@@ -493,7 +503,7 @@
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
 				TEST_TARGET_NAME = Wisp;
-				PRODUCT_BUNDLE_IDENTIFIER = app.wisp.WispUITests;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)UITests";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Release;

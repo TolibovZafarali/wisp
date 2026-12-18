@@ -11,7 +11,7 @@ struct Revision: Codable, Equatable, Sendable {
 
     mutating func include(_ other: Self) {
         ancestors.formUnion(other.ancestors)
-        ancestors.insert(other.id)
+        if other.id != id { ancestors.insert(other.id) }
     }
 
     func contains(_ other: Self) -> Bool { id == other.id || ancestors.contains(other.id) }

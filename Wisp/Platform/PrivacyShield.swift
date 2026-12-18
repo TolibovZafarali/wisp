@@ -5,7 +5,7 @@ import UIKit
 private final class ActivityObserver: UIGestureRecognizer {
     weak var library: Library?
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        library?.lastActivity = .now
+        library?.recordActivity()
         state = .failed
     }
 }
@@ -29,10 +29,13 @@ private final class ActivityObserver: UIGestureRecognizer {
         NotificationCenter.default.addObserver(self, selector: #selector(hide), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(typing), name: UITextField.textDidChangeNotification, object: nil)
     }
-    @objc func typing() { library?.lastActivity = .now }
+    @objc func typing() { library?.recordActivity() }
     @objc func hide() {
-        guard shields.isEmpty else { return }
         for window in windows where window.windowLevel == .normal {
+            if let existing = shields.first(where: { $0.superview === window }) {
+                window.bringSubviewToFront(existing)
+                continue
+            }
             let cover = UIView(frame: window.bounds)
             cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             cover.backgroundColor = .white
@@ -48,6 +51,32 @@ private final class ActivityObserver: UIGestureRecognizer {
 #else
 import AppKit
 
+@MainActor enum PrivateClipboard {
+    private static var ownedChange: Int?
+    private static var expiry: Task<Void, Never>?
+
+    static func copy(_ text: String) {
+        let board = NSPasteboard.general
+        expiry?.cancel()
+        board.prepareForNewContents(with: .currentHostOnly)
+        guard board.setString(text, forType: .string) else { ownedChange = nil; return }
+        ownedChange = board.changeCount
+        expiry = Task {
+            do { try await Task.sleep(for: .seconds(120)) } catch { return }
+            clearIfOwned()
+        }
+    }
+
+    static func clearIfOwned() {
+        expiry?.cancel()
+        expiry = nil
+        if let ownedChange, NSPasteboard.general.changeCount == ownedChange {
+            NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
+        }
+        ownedChange = nil
+    }
+}
+
 @MainActor final class PrivacyShield {
     private var monitor: Any?
     private weak var library: Library?
@@ -59,31 +88,37 @@ import AppKit
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleep), name: notification, object: nil)
         }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel]) { [weak library] event in
-            library?.lastActivity = .now
+            library?.recordActivity()
             return event
         }
         NotificationCenter.default.addObserver(self, selector: #selector(hide), name: NSApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(reveal), name: NSApplication.didBecomeActiveNotification, object: nil)
     }
     @objc func hide() {
-        guard shields.isEmpty else { return }
         for window in NSApplication.shared.windows where window.isVisible && window.level == .normal {
-            guard let content = window.contentView else { continue }
-            let cover = NSView(frame: content.bounds)
+            guard let content = window.contentView, let host = content.superview,
+                  !shields.contains(where: { $0.superview === host }) else { continue }
+            let cover = NSView(frame: content.frame)
             cover.wantsLayer = true
             cover.layer?.backgroundColor = NSColor.white.cgColor
             cover.autoresizingMask = [.width, .height]
-            content.addSubview(cover)
+            host.addSubview(cover, positioned: .above, relativeTo: content)
             shields.append(cover)
         }
     }
     @objc func sleep() {
         hide()
         library?.lock()
-        if NSApplication.shared.isActive { reveal() }
+        if NSApplication.shared.isActive {
+            Task { @MainActor in
+                await Task.yield()
+                if NSApplication.shared.isActive { reveal() }
+            }
+        }
     }
 
     @objc func reveal() {
+        library?.tick()
         shields.forEach { $0.removeFromSuperview() }
         shields = []
     }

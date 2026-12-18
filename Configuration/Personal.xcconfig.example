@@ -1,0 +1,10 @@
+// Copy to Personal.xcconfig only after selecting a team and authorizing signing.
+// Use the same stable values on iPhone and Mac. Do not replace a live vault's identity.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+WISP_BUNDLE_ID = com.example.Wisp
+WISP_MAC_IDENTITY = Apple Development
+
+// Keep 0 until both App Group and CloudKit profiles are ready.
+WISP_SERVICES = 0
+// WISP_APP_GROUP = group.com.example.Wisp
+// WISP_CONTAINER = iCloud.com.example.Wisp

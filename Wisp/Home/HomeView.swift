@@ -40,7 +40,7 @@ struct HomeView: View {
 
     private var searchKey: String {
         [browser.query, browser.destination.rawValue, browser.folderID?.uuidString ?? "",
-         String(library.generation), String(describing: browser.filters)].joined(separator: "|")
+         String(library.generation), browser.sorting.rawValue, String(describing: browser.filters)].joined(separator: "|")
     }
 
     var body: some View {
@@ -48,7 +48,13 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 content.frame(maxHeight: visible.size.height).layoutPriority(1)
                 Spacer(minLength: 0)
-                if browser.selecting { SelectionBar() }
+                if browser.selecting {
+                    let ids = browser.visibleSelection(in: library.state, results: results)
+                    SelectionBar(ids: ids)
+                        .onChange(of: ids != browser.selected, initial: true) { _, stale in
+                            if stale { browser.selected = [] }
+                        }
+                }
                 #if os(iOS)
                 if !browser.selecting {
                     BottomNavigation(selection: browser.tab) { item in
@@ -66,7 +72,6 @@ struct HomeView: View {
         .background(WispStyle.paper.ignoresSafeArea())
         .task(id: searchKey) { await search() }
         .onChange(of: browser.searchSignal) { searchFocused = true }
-        .onChange(of: browser.query) { _, _ in browser.selected = [] }
     }
 
     private func search() async {
@@ -86,11 +91,15 @@ struct HomeView: View {
             ids = await SearchEngine.search(query, in: records, family: prefs.family, useModel: true)
             guard !Task.isCancelled else { return }
         }
-        let hints = ids.isEmpty ? await Task.detached { SearchEngine.suggestions(query, in: records) }.value : []
+        let hints = ids.isEmpty ? await Self.suggestions(query, in: records) : []
         guard !Task.isCancelled else { return }
         results = ids
         suggestions = hints
         searching = false
+    }
+
+    @concurrent private static func suggestions(_ query: String, in records: [SearchRecord]) async -> [String] {
+        SearchEngine.suggestions(query, in: records)
     }
 
     private var content: some View {
@@ -250,11 +259,13 @@ struct LibraryMenu: View {
             Button(nav.grid ? "List view" : "Grid view", systemImage: nav.grid ? "list.bullet" : "square.grid.2x2") {
                 nav.grid.toggle()
             }
-            Menu("Sort", systemImage: "arrow.up.arrow.down") {
-                ForEach(SortMode.allCases, id: \.self) { sort in
-                    Button { nav.sorting = sort } label: {
-                        if sort == nav.sorting { Label(sort.rawValue, systemImage: "checkmark") }
-                        else { Text(sort.rawValue) }
+            if nav.canSort {
+                Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                    ForEach(SortMode.allCases, id: \.self) { sort in
+                        Button { nav.sorting = sort } label: {
+                            if sort == nav.sorting { Label(sort.rawValue, systemImage: "checkmark") }
+                            else { Text(sort.rawValue) }
+                        }
                     }
                 }
             }

@@ -10,7 +10,7 @@ Wisp keeps original files separate from recognized text, metadata and derivative
 - DOCX extraction reads body text and explicit page breaks. XLSX extraction reads worksheet values and shared strings. Legacy DOC and XLS support is limited to common Word 97–2003 text pieces and Excel BIFF8 cells. Layout, embedded documents, complex spreadsheets and protected Office files may require exporting to PDF first. Wisp never runs macros or formulas.
 - A searchable PDF is a new copy with selectable text positioned using Vision’s line bounds. Check text and alignment before relying on it. Searchable copies do not preserve every interactive PDF feature.
 
-Page checkpoints let an interrupted job resume against the same file version. Processing limits include 10,000 pages, 16 MiB of extracted text and 32 MiB of selected Office XML. A failed or unsupported extraction leaves the original available for review.
+Page checkpoints let an interrupted job resume against the same file version. Longer documents commit progress in groups of eight pages. A force-quit can repeat unfinished work. Processing limits include 10,000 pages, 16 MiB of extracted text and 32 MiB of selected Office XML. A failed or unsupported extraction leaves the original available for review.
 
 ## Classification and search
 

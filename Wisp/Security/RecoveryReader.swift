@@ -27,6 +27,9 @@ struct RecoveryIndex: VaultState {
         guard (1...2).contains(schema), documents.allSatisfy({ !$0.versions.isEmpty }) else {
             throw VaultError.unsupported
         }
+        if let inboxKey, documents.contains(where: { $0.versions.contains { $0.id == inboxKey } }) {
+            throw VaultError.damaged
+        }
         return self
     }
 
@@ -80,8 +83,8 @@ enum RecoveryReader {
     private static func recover(_ source: URL, to destination: URL) throws {
         let dir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let staging = VaultFiles(directory: dir)
-        try VaultFiles.createDirectory(staging.objects)
         defer { try? FileManager.default.removeItem(at: dir) }
+        try VaultFiles.createDirectory(staging.objects)
         let (keys, catalog): (VaultSecrets, VaultCatalog<RecoveryIndex>) = try VaultBackup.verify(
             at: source, recoveryKey: prompt(), staging: staging
         )

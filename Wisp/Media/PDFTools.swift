@@ -100,6 +100,37 @@ enum PDFTools {
         return try serialized(output)
     }
 
+    // Copy native pages straight into the result. Splitting an imported PDF into
+    // individual files first reopens the same input and duplicates shared resources.
+    static func assembleScan(_ pages: [ScanPage]) throws -> Data {
+        guard !pages.isEmpty else { throw MediaFailure.invalidPage }
+        let output = PDFDocument()
+        var previous: (id: UUID, document: PDFDocument)?
+        for page in pages {
+            try Task.checkCancellation()
+            try autoreleasepool {
+                let input: PDFDocument
+                let index: Int
+                switch page.source {
+                case .pdf(let data, let position):
+                    if let previous, previous.id == page.sourceID {
+                        input = previous.document
+                    } else {
+                        input = try open(data)
+                        previous = (page.sourceID, input)
+                    }
+                    index = position
+                case .image:
+                    input = try open(page.uneditedPDF())
+                    index = 0
+                }
+                guard input.allowsDocumentAssembly && input.allowsCopying else { throw MediaFailure.restricted }
+                try append(input, to: output, edit: PageEdit(index: index))
+            }
+        }
+        return try serialized(output)
+    }
+
     static func edited(_ data: Data, pages: [PageEdit], password: String = "") throws -> Data {
         let input = try open(data, password: password)
         guard input.allowsDocumentAssembly && input.allowsCopying else { throw MediaFailure.restricted }

@@ -1,8 +1,10 @@
 # Validation and release gates
 
+**Latest results** are in the [security and reliability review](Review.md). The earlier development runs below are retained for comparison and overlap with the new suites. Use the physical-device checklist at the end of this page for the remaining release gates.
+
 Local verification took place December 17, 2026 using Xcode 27.3, Apple silicon macOS 26.7.3 and iOS 26.5 simulators. All documents, identities and accounts used by tests were fictional. The tests that require an unlocked vault use an isolated temporary directory and in-memory test credential. They use the actual storage, recognition, export and recovery services. There is no test bypass for a normal user vault.
 
-## Build and test record
+## Earlier build and test record
 
 | Environment | Outcome |
 | --- | --- |
@@ -45,8 +47,8 @@ On 2,400 documents with about 10 MB of searchable text, six median engine times 
 In Xcode choose the **Wisp** scheme and run **Product → Test** on My Mac, then on a simulator. For the command line, substitute an installed simulator from `xcrun simctl list devices available`. Use a fresh result path if you add `-resultBundlePath`.
 
 ```sh
-xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO test
-xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' -parallel-testing-enabled NO test
+xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO WISP_BUNDLE_ID=app.wisp.IsolatedReview WISP_SERVICES=0 test
+xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' -parallel-testing-enabled NO WISP_BUNDLE_ID=app.wisp.IsolatedReview WISP_SERVICES=0 test
 ```
 
 In the Test report, expand the individual interface tests to view their attachments. Use temporary directories and generated data. Never use personal records in a test or capture an enrollment key.

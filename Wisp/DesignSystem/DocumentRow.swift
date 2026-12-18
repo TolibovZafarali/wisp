@@ -29,6 +29,7 @@ struct FileThumbnail: View {
 }
 
 struct DocumentRow: View {
+    @Environment(Library.self) private var library
     let document: Document
     var verticalInset = WispStyle.Space.rowInset
     var grid = false
@@ -40,7 +41,9 @@ struct DocumentRow: View {
     private var subtitle: String {
         if let deletion = document.deleted {
             if document.problem == "Deletion conflict" { return "Deletion conflict · Review" }
-            let days = max(0, 30 - Int(Date().timeIntervalSince(deletion) / 86400))
+            if let end = LibraryState.restoreGraceEnd(library.restoredAt), Date.now < end,
+               deletion < end.addingTimeInterval(-30 * 86400) { return "Retained until " + end.formatted(date: .abbreviated, time: .omitted) }
+            let days = 30 - Int(min(30, max(0, Date().timeIntervalSince(deletion) / 86400)))
             return "\(days) days remaining"
         }
         let folder = document.folder.components(separatedBy: " / ").last ?? "Unfiled"

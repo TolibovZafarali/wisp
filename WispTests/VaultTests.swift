@@ -52,6 +52,7 @@ private actor TestTransport: VaultTransport {
     private var offline = false
     private var collision = false
     private var corruptNextDownload = false
+    private var changeHeadOnFetch = false
     private var interruptBeforePublish = false
     private var interruptAfterPublish = false
     private var interruptCleanup = false
@@ -62,6 +63,7 @@ private actor TestTransport: VaultTransport {
     var partCount: Int { parts.count }
 
     func pauseNextRead(_ operation: @escaping @Sendable () async -> Void) { pause = operation }
+    func changeDuringDownload() { changeHeadOnFetch = true }
     func failBeforePublish() { interruptBeforePublish = true }
     func loseResponse() { interruptAfterPublish = true }
     func failCleanup() { interruptCleanup = true }
@@ -102,6 +104,10 @@ private actor TestTransport: VaultTransport {
 
     func fetch(_ name: String) throws -> Data {
         downloads += 1
+        if changeHeadOnFetch, let head = pointer {
+            changeHeadOnFetch = false
+            pointer = VaultRemoteHead(data: head.data, tag: UUID().uuidString)
+        }
         guard var bytes = parts[name] else { throw VaultError.changed }
         if corruptNextDownload {
             corruptNextDownload = false
@@ -503,6 +509,56 @@ struct VaultTests {
         _ = try await peer.synchronize(using: service, merge: FictionalLibrary.merge)
         #expect(await service.downloads == 2)
         #expect(await service.uploads == 3)
+    }
+
+    @Test
+    func twoLibrariesPreserveBothReplacementsAfterAnInterruptedPublish() async throws {
+        let fixture = TemporaryVault()
+        defer { fixture.cleanup() }
+        let a = DocumentVault(testDirectory: fixture.root.appendingPathComponent("A"))
+        let b = DocumentVault(testDirectory: fixture.root.appendingPathComponent("B"))
+        let server = TestTransport()
+        try await a.create(initial: .init(), recoveryKey: fixture.key)
+        let initial = Data("Fictional Maple Summit record".utf8)
+        let v1 = try await FileIO.version(data: initial, name: "Summit.txt", vault: a)
+        let document = Document(title: "Summit record", versions: [v1], pages: ["Maple Summit"], pending: false)
+        try await a.save(LibraryState(documents: [document]))
+        var left = try await a.synchronize(using: server, merge: LibraryState.merge)
+        #expect(await !server.includes(Data("Summit".utf8)))
+        await server.changeDuringDownload()
+        await #expect(throws: VaultError.changed) { try await b.joinCloud(key: fixture.key, using: server) }
+        #expect(!b.exists)
+        var right = try await b.joinCloud(key: fixture.key, using: server)
+        let dataA = Data("Maple Summit left revision".utf8)
+        let dataB = Data("Maple Summit right revision".utf8)
+        let v2 = try await FileIO.version(data: dataA, name: "Left.txt", vault: a)
+        let v3 = try await FileIO.version(data: dataB, name: "Right.txt", vault: b)
+        left.change([document.id]) { $0.append(v2) }
+        right.change([document.id]) { $0.append(v3) }
+        try await a.save(left)
+        try await b.save(right)
+        await server.failBeforePublish()
+        await #expect(throws: VaultError.cloudUnavailable) {
+            try await a.synchronize(using: server, merge: LibraryState.merge)
+        }
+        await a.lock()
+        #expect(try await a.unlock() == left)
+        _ = try await b.synchronize(using: server, merge: LibraryState.merge)
+        let merged = try await a.synchronize(using: server, merge: LibraryState.merge)
+        let peer = try await b.synchronize(using: server, merge: LibraryState.merge)
+        for result in [merged, peer] {
+            #expect(result.documents.count == 2)
+            #expect(Set(result.documents.compactMap(\.current?.id)) == [v2.id, v3.id])
+            #expect(result.documents.allSatisfy { $0.needsReview && $0.versions.first == v1 })
+        }
+        for vault in [a, b] {
+            #expect(try await vault.read(v1.id) == initial)
+            #expect(try await vault.read(v2.id) == dataA)
+            #expect(try await vault.read(v3.id) == dataB)
+            try await vault.verifyIntegrity()
+            await vault.lock()
+        }
+        #expect(await !server.includes(Data("Summit".utf8)))
     }
 
     @Test

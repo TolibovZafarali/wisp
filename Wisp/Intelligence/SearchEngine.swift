@@ -97,7 +97,7 @@ enum SearchEngine {
         var isEmpty: Bool { terms.isEmpty && limit == nil && !favorites && expiration == nil && owner == nil }
 
         enum Expiration {
-            case expired, future, thisYear, nextYear, month
+            case expired, future, thisYear, nextYear, month, nextMonth
         }
 
         init(_ raw: String, family: [String], records: [SearchRecord], now: Date) {
@@ -110,7 +110,10 @@ enum SearchEngine {
                 let labels = Set(records.lazy.map { TextMatch.name($0.metadata.owner) }.filter { !$0.isEmpty })
                 let names = Set((family + relatives).map(TextMatch.name)).union(labels)
                 let phrase = " " + possessive + " "
-                for name in names.sorted(by: { $0.count > $1.count }) where !name.isEmpty {
+                // Only names present in the query can match. Avoid compiling a regular
+                // expression for every distinct owner in a large unlocked library.
+                let candidates = names.filter { !$0.isEmpty && phrase.contains($0 + "'s") }
+                for name in candidates.sorted(by: { $0.count > $1.count }) {
                     let pattern = #"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: name) + #"'s\b"#
                     if phrase.range(of: pattern, options: .regularExpression) != nil {
                         // A short profile can identify a longer name only if it is unique.
@@ -145,7 +148,7 @@ enum SearchEngine {
             if words.contains("expired") { expiration = .expired }
             else if words.contains(where: { ["expire", "expires", "expiration", "expiring"].contains($0) }) {
                 if words.contains("year") { expiration = words.contains("next") ? .nextYear : .thisYear }
-                else if words.contains("month") { expiration = .month }
+                else if words.contains("month") { expiration = words.contains("next") ? .nextMonth : .month }
                 else { expiration = .future }
             }
             if expiration != nil {
@@ -202,6 +205,9 @@ enum SearchEngine {
             case .thisYear: return date >= today && calendar.isDate(date, equalTo: today, toGranularity: .year)
             case .nextYear: return calendar.component(.year, from: date) == calendar.component(.year, from: today) + 1
             case .month: return date >= today && calendar.isDate(date, equalTo: today, toGranularity: .month)
+            case .nextMonth:
+                guard let next = calendar.date(byAdding: .month, value: 1, to: today) else { return false }
+                return calendar.isDate(date, equalTo: next, toGranularity: .month)
             }
         }
 

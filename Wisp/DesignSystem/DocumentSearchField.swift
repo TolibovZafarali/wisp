@@ -21,6 +21,7 @@ struct DocumentSearchField: View {
             .textInputAutocapitalization(.never)
             #endif
             .autocorrectionDisabled()
+            .writingToolsBehavior(.disabled)
             .focused($focused)
             .onSubmit { focused = false }
             .accessibilityIdentifier("documentSearch")

@@ -88,22 +88,22 @@ struct ScanWorkspace: View {
             guard arguments.contains("-WispFixtures"), arguments.contains("-WispScanPages"),
                   pages.isEmpty, removed == nil, task == nil else { return }
             mode = .multipage
-            ingest { try ScannerExamples.images() }
+            ingest { _ in try ScannerExamples.images() }
         }
         #endif
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) { result in
             switch result {
-            case .success(let urls): ingest { try MediaWork.read(urls) }
+            case .success(let urls): ingest { try MediaWork.read(urls, maximumBytes: $0) }
             case .failure(let error):
                 if (error as? CocoaError)?.code != .userCancelled { issue = MediaFailure.unreadable.localizedDescription }
             }
         }
         #if os(iOS)
         .fullScreenCover(isPresented: $showCamera) {
-            DocumentCamera { result in
+            DocumentCamera(maximumBytes: availableBytes) { result in
                 showCamera = false
                 switch result {
-                case .success(let data): if !data.isEmpty { ingest { data } }
+                case .success(let data): if !data.isEmpty { ingest { _ in data } }
                 case .failure(let error): issue = error.localizedDescription
                 }
             }.ignoresSafeArea()
@@ -314,7 +314,7 @@ struct ScanWorkspace: View {
     private func continuityButton(replacing index: Int?, title: String) -> some View {
         ContinuityScanButton(label: title) { data in
             retake = index
-            ingest { [data] }
+            ingest { _ in [data] }
         } fromFinder: {
             retake = index
             showImporter = true
@@ -329,18 +329,30 @@ struct ScanWorkspace: View {
         else { discard = true }
     }
 
-    private func ingest(_ read: @escaping @Sendable () throws -> [Data]) {
+    private var availableBytes: Int {
+        var retained = pages
+        if retake == nil, let removed { retained.append(removed.page) }
+        return (try? ScanPage.availableBytes(after: retained)) ?? 0
+    }
+
+    private func ingest(_ read: @escaping @Sendable (Int) throws -> [Data]) {
         let color = defaultColor
         let index = retake
+        let available = availableBytes
         retake = nil
         task = Task {
             defer { task = nil }
             do {
                 let result = try await MediaWork.run {
-                    let incoming = try read().flatMap { try ScanPage.load($0, color: color) }
+                    var remaining = available
+                    let incoming = try read(available).flatMap { bytes in
+                        guard bytes.count <= remaining else { throw MediaFailure.tooLarge }
+                        remaining -= bytes.count
+                        return try ScanPage.load(bytes, color: color)
+                    }
                     let warnings = try incoming.map { page in
                         try Task.checkCancellation()
-                        return try autoreleasepool { (page.id, ScanWarning.inspect(try page.original())) }
+                        return try autoreleasepool { (page.id, try page.inspect()) }
                     }
                     return (incoming, warnings)
                 }

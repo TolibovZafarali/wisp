@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 import CryptoKit
 import UniformTypeIdentifiers
 
@@ -7,6 +8,7 @@ enum ShareInbox {
         let name: String
         let data: Data
     }
+    static let maxBytes = 24 * 1024 * 1024
     static let supported = ["pdf", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "txt", "rtf", "doc", "docx", "xls", "xlsx", "csv", "webp", "bmp"]
     static var types: [UTType] { supported.compactMap { UTType(filenameExtension: $0) } }
     static var directory: URL? {
@@ -20,8 +22,33 @@ enum ShareInbox {
         #endif
     }
 
+    // Validate the actual open file, including for data handed off by another application.
+    static func readFile(_ url: URL, limit: Int = maxBytes) throws -> Data {
+        guard url.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size > 0, info.st_size <= limit else { throw CocoaError(.fileReadTooLarge) }
+        var bytes = Data()
+        while bytes.count < info.st_size {
+            guard let part = try file.read(upToCount: Int(info.st_size) - bytes.count), !part.isEmpty else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            bytes.append(part)
+        }
+        guard try file.read(upToCount: 1)?.isEmpty != false else { throw CocoaError(.fileReadCorruptFile) }
+        return bytes
+    }
+
     static func publish(_ privateBytes: Data, at url: URL) throws {
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var directory = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
         let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: privateBytes)
         try key.publicKey.rawRepresentation.write(to: url.appendingPathComponent("Recipient"), options: .atomic)
     }
@@ -33,7 +60,12 @@ enum ShareInbox {
     }
 
     static func enqueue(_ payload: Payload, at directory: URL) throws {
-        let recipient = try Data(contentsOf: directory.appendingPathComponent("Recipient"))
+        guard !payload.data.isEmpty, payload.data.count <= maxBytes, payload.name.utf8.count <= 1024,
+              (payload.name as NSString).lastPathComponent == payload.name,
+              supported.contains((payload.name as NSString).pathExtension.lowercased()) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let recipient = try readFile(directory.appendingPathComponent("Recipient"), limit: 32)
         let key = Curve25519.KeyAgreement.PrivateKey()
         let secret = try derive(key, publicKey: recipient)
         let encoder = PropertyListEncoder()
@@ -45,10 +77,14 @@ enum ShareInbox {
     }
 
     static func read(_ url: URL, privateBytes: Data) throws -> Payload {
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        let data = try readFile(url, limit: maxBytes + 4096)
+        guard data.count >= 60 else { throw CocoaError(.fileReadCorruptFile) }
         let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: privateBytes)
         let secret = try derive(key, publicKey: data.prefix(32))
         let box = try AES.GCM.SealedBox(combined: data.dropFirst(32))
-        return try PropertyListDecoder().decode(Payload.self, from: AES.GCM.open(box, using: secret))
+        let payload = try PropertyListDecoder().decode(Payload.self, from: AES.GCM.open(box, using: secret))
+        guard payload.data.count <= maxBytes, payload.name.utf8.count <= 1024,
+              (payload.name as NSString).lastPathComponent == payload.name else { throw CocoaError(.fileReadCorruptFile) }
+        return payload
     }
 }

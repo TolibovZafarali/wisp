@@ -13,7 +13,16 @@ enum Organizer {
         for page in pages {
             let room = 32_768 - text.utf8.count
             if room <= 0 { break }
-            text += String(page.prefix(room)) + "\n"
+            if page.utf8.count >= room {
+                // A character can occupy many bytes. Trim only an incomplete final scalar.
+                var bytes = page.utf8.prefix(room)
+                while !bytes.isEmpty {
+                    if let end = String(validating: bytes, as: UTF8.self) { text += end; break }
+                    bytes = bytes.dropLast()
+                }
+                break
+            }
+            text += page + "\n"
         }
         let suspect = isInstruction(text)
         if !useModel || suspect || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -38,14 +47,16 @@ enum Organizer {
             hits.removeAll { $0.title == "Insurance Policy" }
         }
         let evidence = validated(fields?.heading, in: printed)
-        let suggestion = FilingRule.all.first { $0.matches(normalize(evidence)) }
-        let rule = hits.first ?? suggestion
+        let proposedHeading = normalize(evidence)
+        let suggestion = FilingRule.all.first { $0.matches(proposedHeading) }
+        let candidate = hits.first ?? suggestion
+        let rule = candidate?.isRequested(in: heading) == true ? nil : candidate
         let dates = DocumentDates(text: printed, fields: fields)
         let names = Entities(printed, family: family, fields: fields)
         let conflict = hits.count > 1 || (suggestion != nil && hits.first?.category != suggestion?.category)
         var review = hits.isEmpty || conflict || dates.uncertain || names.ambiguous
 
-        metadata.type = rule?.title ?? evidence
+        metadata.type = rule?.title ?? ""
         metadata.owner = names.owner
         metadata.organization = names.organization
         metadata.authority = names.authority
@@ -59,7 +70,8 @@ enum Organizer {
         var keywords = [names.organization, names.authority, names.vehicle].filter { !$0.isEmpty }
         for value in (fields?.keywords ?? []).prefix(5) {
             let word = validated(value, in: printed)
-            guard !word.isEmpty, word.count <= 32, !keywords.contains(where: {
+            guard !word.isEmpty, word.count <= 32, word.caseInsensitiveCompare(names.owner) != .orderedSame,
+                  !keywords.contains(where: {
                 $0.localizedCaseInsensitiveCompare(word) == .orderedSame
             }) else { continue }
             keywords.append(word)
@@ -113,8 +125,8 @@ enum Organizer {
         else { return "" }
         let exact = #"(?i)(?<![\p{L}\p{M}\p{N}])"# + NSRegularExpression.escapedPattern(for: value)
             + #"(?![\p{L}\p{M}\p{N}])"#
-        guard text.range(of: exact, options: .regularExpression) != nil else { return "" }
-        return value
+        guard let printed = text.range(of: exact, options: .regularExpression) else { return "" }
+        return String(text[printed])
     }
 
     private struct Entities {
@@ -144,12 +156,26 @@ enum Organizer {
                 }
                 return found
             }
+            let normalized = normalize(text)
             func known(_ names: [String]) -> [String] {
-                let normalized = normalize(text)
-                return names.filter { normalized.contains(normalize($0)) }
+                names.filter { normalized.contains(normalize($0)) }
             }
-            let owners = values(["name", "full name", "owner", "employee", "employee name", "holder",
-                                 "patient", "insured", "policyholder", "tenant", "имя", "владелец"])
+            // A verbatim word alone cannot establish its role. Permit a model to join a
+            // label and value split across two lines, subject to review before filing.
+            var needsConfirmation = false
+            func suggested(_ field: String?, after labels: [String], address: Bool = false) -> String {
+                let value = validated(field, in: text, address: address)
+                guard !value.isEmpty else { return "" }
+                needsConfirmation = true
+                for (label, line) in zip(lines, lines.dropFirst()) where line.caseInsensitiveCompare(value) == .orderedSame {
+                    let key = label.trimmingCharacters(in: CharacterSet(charactersIn: " :–")).lowercased()
+                    if labels.contains(key) { return line }
+                }
+                return ""
+            }
+            let ownerLabels = ["name", "full name", "owner", "employee", "employee name", "holder",
+                               "patient", "insured", "policyholder", "tenant", "имя", "владелец"]
+            let owners = values(ownerLabels)
             let profiles = family.filter { !validated($0, in: text).isEmpty }
             let matching = profiles.filter { profile in
                 !profiles.contains { other in
@@ -164,37 +190,43 @@ enum Organizer {
             } else if let profile = matching.first, lines.contains(where: { normalize($0) == normalize(profile) }) {
                 owner = profile
             } else {
-                owner = validated(fields?.owner, in: text)
+                owner = suggested(fields?.owner, after: ownerLabels)
                 if let profile = matching.first, !normalize(owner).contains(normalize(profile)) {
                     owner = ""
                     ambiguous = true
                 }
-                if !owner.isEmpty { ambiguous = true }
             }
 
-            let companies = values(["organization", "company", "employer", "employer name", "issuer", "provider",
-                                   "bank", "insurer", "insurance company", "работодатель", "организация"])
+            let companyLabels = ["organization", "company", "employer", "employer name", "issuer", "provider",
+                                 "bank", "insurer", "insurance company", "работодатель", "организация"]
+            let companies = values(companyLabels)
             let common = known(["Progressive", "Ameren", "ITF", "GEICO", "State Farm", "Allstate", "Liberty Mutual"])
             if companies.count > 1 || (companies.isEmpty && common.count > 1) { ambiguous = true }
             else if let company = companies.first ?? common.first { filingOrganization = company }
-            organization = filingOrganization.isEmpty ? validated(fields?.organization, in: text) : filingOrganization
+            organization = filingOrganization.isEmpty ? suggested(fields?.organization, after: companyLabels) : filingOrganization
 
-            let authorities = values(["issued by", "authority", "issuing authority", "кем выдан"])
+            let authorityLabels = ["issued by", "authority", "issuing authority", "кем выдан"]
+            let authorities = values(authorityLabels)
             let official = known(["USCIS", "IRS", "Social Security Administration", "Department of State"])
-            authority = authorities.first ?? official.first ?? validated(fields?.authority, in: text)
-            property = values(["property", "property address", "service address", "premises"], address: true).first
-                ?? validated(fields?.property, in: text, address: true)
+            if authorities.count > 1 || (authorities.isEmpty && official.count > 1) { ambiguous = true }
+            else { authority = authorities.first ?? official.first ?? suggested(fields?.authority, after: authorityLabels) }
+            let propertyLabels = ["property", "property address", "service address", "premises"]
+            let properties = values(propertyLabels, address: true)
+            if properties.count > 1 { ambiguous = true }
+            else { property = properties.first ?? suggested(fields?.property, after: propertyLabels, address: true) }
 
             let makes = values(["make", "vehicle make"])
             let models = values(["model", "vehicle model"])
-            let labeled = values(["vehicle", "make and model", "make/model"])
+            let vehicleLabels = ["vehicle", "make and model", "make/model"]
+            let labeled = values(vehicleLabels)
             let knownModels = known(["Hyundai Santa Fe", "Toyota Camry", "Honda Accord", "Ford Escape"])
             if makes.count > 1 || models.count > 1 || labeled.count > 1 || knownModels.count > 1 {
                 ambiguous = true
             } else if let make = makes.first, let model = models.first, make.count + model.count < 60 {
                 filingVehicle = make + " " + model
             } else { filingVehicle = labeled.first ?? knownModels.first ?? "" }
-            vehicle = filingVehicle.isEmpty ? validated(fields?.vehicle, in: text) : filingVehicle
+            vehicle = filingVehicle.isEmpty ? suggested(fields?.vehicle, after: vehicleLabels) : filingVehicle
+            ambiguous = ambiguous || needsConfirmation
         }
     }
 }
@@ -213,7 +245,22 @@ private struct FilingRule {
     }
 
     func matches(_ normalized: String) -> Bool {
-        cues.contains { normalized.contains(" " + $0 + " ") }
+        cues.contains { cue in
+            // A receipt number on a case notice is not evidence of a purchase.
+            if cue == "receipt" {
+                return normalized.replacingOccurrences(of: " receipt number ", with: " ").contains(" receipt ")
+            }
+            return normalized.contains(" " + cue + " ")
+        }
+    }
+
+    func isRequested(in heading: String) -> Bool {
+        // A checklist or letter may ask for a document without being that document.
+        guard let start = cues.compactMap({ heading.range(of: " " + $0 + " ")?.lowerBound }).min()
+        else { return false }
+        let lead = heading[...start]
+        return ["checklist", "required documents", "documents required", "copy of", "provide",
+                "bring", "upload", "submit", "attach", "send", "enclose"].contains { lead.contains(" " + $0 + " ") }
     }
 
     // A constrained catalogue keeps untrusted text out of destination decisions.
@@ -221,6 +268,8 @@ private struct FilingRule {
         Self("Permanent Resident Card", "Immigration", ["Permanent Residency"],
              ["permanent resident card", "green card", "resident alien card"]),
         Self("Social Security Card", "Identity", ["Social Security"], ["social security card"]),
+        Self("Identification Card", "Identity", ["Identification Cards"],
+             ["identification card", "state id card", "national identity card"]),
         Self("Passport", "Identity", ["Passports"], ["passport", "passeport", "паспорт", "pasport"]),
         Self("Driver’s License", "Identity", ["Driver’s Licenses"],
              ["driver s license", "drivers license", "driver license", "водительское удостоверение"]),

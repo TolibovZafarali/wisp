@@ -131,8 +131,8 @@ struct FavoriteRows: View {
 struct SelectionBar: View {
     @Environment(Library.self) private var library
     @Environment(Browser.self) private var browser
+    let ids: Set<UUID>
     var body: some View {
-        let ids = browser.selected
         HStack {
             if browser.destination == .trash {
                 Button("Restore") {

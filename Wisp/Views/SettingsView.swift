@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 struct SettingsView: View {
     @Environment(Library.self) private var library
@@ -56,6 +57,8 @@ private struct SettingsDetail: View {
     @State private var picking = false
     @State private var fileAction = FileAction.backup
     @State private var confirmExport = false
+    @State private var confirmRestoredSync = false
+    @State private var reminderAuthorization: UNAuthorizationStatus?
     @State private var allVersions = false
     @State private var includeDeleted = false
     @State private var supportedLanguages: [String]?
@@ -107,6 +110,12 @@ private struct SettingsDetail: View {
         } message: {
             Text("Anyone with access to the destination can read the exported documents.")
         }
+        .confirmationDialog("Sync the restored library?", isPresented: $confirmRestoredSync, titleVisibility: .visible) {
+            Button("Enable sync") { library.setSync(true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Check the signed-in iCloud account first. Cloud deletions can apply immediately, even during the recovery period. Keep the backup and export any versions you need before syncing.")
+        }
         .task {
             switch section {
             case .storage:
@@ -115,6 +124,10 @@ private struct SettingsDetail: View {
                 supportedLanguages = await Task.detached { DocumentProcessor.supportedLanguages }.value
             case .organization:
                 modelAvailable = await Task.detached { Organizer.isModelAvailable }.value
+            case .reminders:
+                if !library.fixture {
+                    reminderAuthorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+                }
             default: break
             }
         }
@@ -176,7 +189,10 @@ private struct SettingsDetail: View {
         settingsNote("Wisp checks the vault before removing unused files. Documents in Recently Deleted remain recoverable.")
         SectionHeading("Private iCloud")
         if library.cloudAvailable {
-            Toggle("Sync on this device", isOn: Binding(get: { library.syncEnabled }, set: { library.setSync($0) }))
+            Toggle("Sync on this device", isOn: Binding(get: { library.syncEnabled }, set: { enabled in
+                if enabled && library.restoredAt != nil { confirmRestoredSync = true }
+                else { library.setSync(enabled) }
+            }))
             if library.syncEnabled {
                 ActionRow("Sync now", "arrow.triangle.2.circlepath") {
                     perform("Syncing…") {
@@ -186,6 +202,7 @@ private struct SettingsDetail: View {
                     }
                 }.disabled(library.syncing)
                 if !library.syncMessage.isEmpty { settingsNote(library.syncMessage) }
+                settingsNote("Sync checks for changes. Verify a separate encrypted backup to test recovery.")
             }
             settingsNote("Enable sync here on the first device. On a fresh installation on another device, choose Join existing iCloud vault and enter the same recovery key. Keep a separate backup.")
         } else {
@@ -285,8 +302,10 @@ private struct SettingsDetail: View {
     @ViewBuilder private var reminders: some View {
         Toggle("Expiration reminders", isOn: Binding(get: { library.preferences.reminders }, set: { enabled in
             perform(nil) {
-                if enabled, try await !library.requestNotifications() {
-                    return "Allow notifications for Wisp in system settings to receive reminders."
+                if enabled {
+                    let granted = try await library.requestNotifications()
+                    reminderAuthorization = granted ? .authorized : .denied
+                    if !granted { return "Allow notifications for Wisp in system settings to receive reminders." }
                 }
                 try Task.checkCancellation()
                 var settings = library.preferences
@@ -298,6 +317,18 @@ private struct SettingsDetail: View {
         }))
         settingsNote("Alerts show a general message. Document names and details stay hidden.")
         if library.preferences.reminders {
+            if reminderAuthorization == .notDetermined {
+                ActionRow("Allow notifications on this device", "bell") {
+                    perform(nil) {
+                        let granted = try await library.requestNotifications()
+                        reminderAuthorization = granted ? .authorized : .denied
+                        if granted { library.refreshReminders() }
+                        return nil
+                    }
+                }
+            } else if reminderAuthorization == .denied {
+                settingsNote("Allow notifications for Wisp in system settings to receive reminders.")
+            }
             SectionHeading("Days before expiration")
             ForEach([90, 60, 30, 14, 7, 1], id: \.self) { day in
                 Toggle(day == 1 ? "1 day" : "\(day) days", isOn: Binding(get: {

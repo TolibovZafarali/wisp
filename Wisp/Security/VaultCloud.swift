@@ -181,6 +181,8 @@ extension Vault {
             try await receive(client, keys: keys, destination: staged, id: id, size: size, transfer: transfer,
                               session: token, revision: nil)
         }
+        // A long join can span another device publishing or deleting the library.
+        guard try await client.head()?.tag == head.tag else { throw VaultError.changed }
         guard try await client.account() == account else { throw VaultError.cloudAccount }
         try checkSession(token)
         try VaultFiles.write(keys.encode(catalog), to: staged.catalog)
@@ -248,6 +250,7 @@ extension Vault {
     private func exchange(_ client: any VaultTransport, token: UUID,
                           merge: @Sendable (State, State) throws -> State) async throws -> State {
         let (keys, local) = try unlocked()
+        try files.checkObjectsDirectory()
         let checkpoint = try CloudCheckpoint.load(files, keys)
         let user = try await client.account()
         try active(token, revision: local.revision)
@@ -324,6 +327,8 @@ extension Vault {
         let result = try VaultCatalog(state: merged, sizes: sizes)
         var progress: CloudCheckpoint
         if let checkpoint, let pointer, receivingOnly {
+            guard try await client.account() == user else { throw VaultError.cloudAccount }
+            try active(token, revision: local.revision)
             // The other device alone changed. Record the merge locally without echoing a new cloud revision.
             progress = CloudCheckpoint(account: user, local: result.revision, remote: pointer.id,
                                        retired: checkpoint.retired, inventory: remote)
@@ -381,6 +386,8 @@ extension Vault {
     private func collect(_ client: any VaultTransport, checkpoint: CloudCheckpoint,
                          keys: VaultSecrets, token: UUID) async throws {
         do {
+            try active(token, revision: checkpoint.local)
+            guard try await client.account() == checkpoint.account else { throw VaultError.cloudAccount }
             try active(token, revision: checkpoint.local)
             try await client.retire(checkpoint.retired)
             try active(token, revision: checkpoint.local)

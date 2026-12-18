@@ -45,11 +45,22 @@ struct VaultFiles: Sendable {
     var catalog: URL { directory.appendingPathComponent("catalog") }
     var binding: URL { directory.appendingPathComponent("binding") }
     var checkpoint: URL { directory.appendingPathComponent("checkpoint") }
+    var restoreMarker: URL { directory.appendingPathComponent("restored") }
+    var restoredAt: Date? {
+        try? restoreMarker.resourceValues(forKeys: [.creationDateKey]).creationDate
+    }
     var objects: URL { directory.appendingPathComponent("objects", isDirectory: true) }
     var exists: Bool { FileManager.default.fileExists(atPath: directory.path) }
 
     func object(_ id: UUID) -> URL {
         objects.appendingPathComponent(id.uuidString)
+    }
+
+    func checkObjectsDirectory() throws {
+        var info = stat()
+        guard Darwin.lstat(objects.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+            throw VaultError.damaged
+        }
     }
 
     static func createDirectory(_ url: URL) throws {
@@ -81,9 +92,12 @@ struct VaultFiles: Sendable {
     }
 
     // A new file lives next to the destination and becomes visible only after a complete, synced write.
-    static func write(_ url: URL, replacing: Bool = false, body: (FileHandle) throws -> Void) throws {
+    static func write(_ url: URL, replacing: Bool = false, plaintextExport: Bool = false,
+                      body: (FileHandle) throws -> Void) throws {
         guard url.isFileURL else { throw VaultError.storage }
-        let temporary = url.deletingLastPathComponent().appendingPathComponent(".partial-" + UUID().uuidString)
+        // A force-quit can bypass defer. Make incomplete user-selected cleartext exports visible.
+        let prefix = plaintextExport ? "Wisp unfinished export - " : ".partial-"
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(prefix + UUID().uuidString)
         let fd = Darwin.open(temporary.path, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw errno == ENOSPC ? VaultError.noSpace : VaultError.storage }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)

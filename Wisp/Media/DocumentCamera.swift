@@ -5,6 +5,7 @@ import AVFoundation
 import VisionKit
 
 struct DocumentCamera: UIViewControllerRepresentable {
+    var maximumBytes = PDFTools.interactiveLimit
     let finish: (Result<[Data], Error>) -> Void
 
     static var supported: Bool { VNDocumentCameraViewController.isSupported }
@@ -25,13 +26,17 @@ struct DocumentCamera: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: VNDocumentCameraViewController, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+    func makeCoordinator() -> Coordinator { Coordinator(maximumBytes: maximumBytes, finish: finish) }
 
     @MainActor
     final class Coordinator: NSObject, @MainActor VNDocumentCameraViewControllerDelegate {
         let finish: (Result<[Data], Error>) -> Void
+        let maximumBytes: Int
 
-        init(_ finish: @escaping (Result<[Data], Error>) -> Void) { self.finish = finish }
+        init(maximumBytes: Int, finish: @escaping (Result<[Data], Error>) -> Void) {
+            self.maximumBytes = maximumBytes
+            self.finish = finish
+        }
 
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
             finish(.success([]))
@@ -51,6 +56,7 @@ struct DocumentCamera: UIViewControllerRepresentable {
             Task {
                 do {
                     var pages = [Data]()
+                    var remaining = maximumBytes
                     for index in 0..<scan.pageCount {
                         let image = scan.imageOfPage(at: index)
                         let encoded = try await MediaWork.run {
@@ -61,6 +67,8 @@ struct DocumentCamera: UIViewControllerRepresentable {
                             else { throw MediaFailure.failedWrite }
                             return try PDFTools.encode(pixels, type: .png)
                         }
+                        guard encoded.count <= remaining else { throw MediaFailure.tooLarge }
+                        remaining -= encoded.count
                         pages.append(encoded)
                     }
                     finish(.success(pages))

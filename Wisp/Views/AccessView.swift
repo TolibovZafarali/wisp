@@ -51,8 +51,8 @@ struct AccessView: View {
                             let mode: Library.Access
                             switch step {
                             case .verify:
-                                let plain = code.uppercased().filter { !$0.isWhitespace && $0 != "-" }
-                                guard plain == recovery.replacingOccurrences(of: "-", with: "") else { library.report(LibraryError.key); return }
+                                let plain = VaultSecrets.normalizedRecoveryKey(code)
+                                guard plain == VaultSecrets.normalizedRecoveryKey(recovery) else { library.report(LibraryError.key); return }
                                 mode = .create(recovery, settings)
                             case .restore:
                                 guard let file else { return }
@@ -79,6 +79,12 @@ struct AccessView: View {
             .frame(maxWidth: .infinity).padding(.top, 24)
         }
         .onChange(of: scenePhase) { _, next in
+            #if os(macOS)
+            if next == .inactive && step == .key {
+                recovery = ""
+                step = .welcome
+            }
+            #endif
             guard next == .background else { return }
             input = ""
             if step == .key || step == .verify {
@@ -87,7 +93,10 @@ struct AccessView: View {
             }
         }
         .fileImporter(isPresented: $picker, allowedContentTypes: [.data]) { selection in
-            if case .success(let url) = selection { file = url }
+            switch selection {
+            case .success(let url): file = url
+            case .failure(let error): file = nil; library.report(error)
+            }
         }
     }
 

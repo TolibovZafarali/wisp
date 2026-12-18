@@ -27,9 +27,47 @@ struct TransferItem: FileDocument, Identifiable {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: bytes) }
 }
 
+#if os(macOS)
+// Offer bytes on demand to the system share sheet. A file URL would require keeping
+// a decrypted file around until the recipient reads it, including across a crash.
+extension TransferItem: Transferable {
+    private static func data(for ext: String) -> some TransferRepresentation<TransferItem> {
+        let type = UTType(filenameExtension: ext) ?? .data
+        return DataRepresentation(exportedContentType: type) { (item: TransferItem) in item.bytes }
+            .exportingCondition { $0.stream == nil && $0.type == type }
+            .suggestedFileName { $0.filename }
+    }
+
+    @TransferRepresentationBuilder<TransferItem>
+    private static var imageTypes: some TransferRepresentation<TransferItem> {
+        data(for: "jpg")
+        data(for: "png")
+        data(for: "heic")
+        data(for: "heif")
+        data(for: "tiff")
+        data(for: "bmp")
+        data(for: "webp")
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        imageTypes
+        data(for: "pdf")
+        data(for: "zip")
+        data(for: "txt")
+        data(for: "rtf")
+        data(for: "doc")
+        data(for: "docx")
+        data(for: "xls")
+        data(for: "xlsx")
+        data(for: "csv")
+    }
+}
+#endif
+
 extension Library {
     func transfer(_ doc: Document, original: Bool = false, share: Bool = false) async throws -> TransferItem {
         let token = session
+        try requireOpen(token)
         guard let version = original ? doc.versions.first : doc.current else { throw LibraryError.missing }
         if version.byteCount > 64 * 1024 * 1024 {
             return TransferItem(stream: try StreamingTransfer(files: [(doc.title, version)]))
@@ -41,8 +79,10 @@ extension Library {
 
     func exportSelection(_ ids: Set<UUID>) async throws -> TransferItem {
         let token = session
+        try requireOpen(token)
         var entries: [(String, Data)] = []
         let documents = state.active.filter { ids.contains($0.id) }
+        guard documents.count == ids.count else { throw LibraryError.missing }
         if documents.count == 1, let document = documents.first { return try await transfer(document) }
         let batch = try StreamingTransfer(files: documents.map { doc in
             guard let file = doc.current else { throw LibraryError.missing }
@@ -60,13 +100,17 @@ extension Library {
 
     func merge(_ ids: Set<UUID>) async throws {
         let token = session
+        try requireOpen(token)
         var sources = [Data]()
         var remaining = 180_000_000
-        for item in state.active.filter({ ids.contains($0.id) }).sorted(by: { $0.created < $1.created }) {
+        let documents = state.active.filter { ids.contains($0.id) }
+        guard documents.count == ids.count else { throw LibraryError.missing }
+        for item in documents.sorted(by: { $0.created < $1.created }) {
             guard let file = item.current else { throw LibraryError.missing }
             remaining -= file.byteCount
             guard remaining >= 0 else { throw LibraryError.size }
             sources.append(try await vault.read(file.id))
+            try requireOpen(token)
         }
         guard sources.count >= 2 else { throw LibraryError.missing }
         let data = try await MediaWork.run { [sources] in try PDFTools.merge(sources) }
@@ -80,8 +124,7 @@ struct TransferPanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var save = false
     @State private var sharing = false
-    @State private var file: URL?
-    @State private var preparing: Task<Void, Never>?
+    @State private var directShareFailed = false
     @State private var issue: String?
     var body: some View {
         if let stream = item.stream { StreamingTransferPanel(transfer: stream) }
@@ -90,9 +133,21 @@ struct TransferPanel: View {
 
     @ViewBuilder private var ordinary: some View {
         #if os(iOS)
-        if item.share {
-            NativeShare(item: item) { dismiss() }
-        } else { options.sheet(isPresented: $sharing) { NativeShare(item: item) { sharing = false } } }
+        if item.share && !directShareFailed {
+            NativeShare(item: item) { failed in
+                if failed {
+                    issue = "Could not share this copy. Choose another destination."
+                    directShareFailed = true
+                } else { dismiss() }
+            }
+        } else {
+            options.sheet(isPresented: $sharing) {
+                NativeShare(item: item) { failed in
+                    sharing = false
+                    if failed { issue = "Could not share this copy. Choose another destination." }
+                }
+            }
+        }
         #else
         options
         #endif
@@ -106,19 +161,11 @@ struct TransferPanel: View {
             #if os(iOS)
             ActionRow("Share", "square.and.arrow.up") { sharing = true }
             #else
-            if let file {
-                ShareLink(item: file) { Label("Share", systemImage: "square.and.arrow.up") }
-                    .buttonStyle(MediaButtonStyle())
-            } else {
-                ActionRow("Prepare for sharing", "square.and.arrow.up") { prepare() }
-            }
+            ShareLink(item: item, preview: SharePreview(item.filename)) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }.buttonStyle(MediaButtonStyle())
             #endif
             if let issue { Text(issue) }
-        }
-        .task {
-            #if os(macOS)
-            if item.share { prepare() }
-            #endif
         }
         .fileExporter(isPresented: $save, document: item, contentType: item.type, defaultFilename: item.filename) { result in
             switch result {
@@ -126,31 +173,13 @@ struct TransferPanel: View {
             case .failure: issue = "Could not save this file. Choose another location."
             }
         }
-        .onDisappear {
-            preparing?.cancel()
-            if let file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        }
-    }
-    private func prepare() {
-        guard preparing == nil else { return }
-        preparing = Task {
-            defer { preparing = nil }
-            do {
-                let url = try await Task.detached { [item] in try TemporaryOutput.create(item.bytes, name: item.filename) }.value
-                guard !Task.isCancelled else {
-                    try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
-                    return
-                }
-                file = url
-            } catch { issue = "Could not prepare a private temporary copy." }
-        }
     }
 }
 
 #if os(iOS)
 struct NativeShare: UIViewControllerRepresentable {
     let item: TransferItem
-    let finish: () -> Void
+    let finish: (Bool) -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let provider = NSItemProvider()
@@ -161,7 +190,7 @@ struct NativeShare: UIViewControllerRepresentable {
         }
         let configuration = UIActivityItemsConfiguration(itemProviders: [provider])
         let controller = UIActivityViewController(activityItemsConfiguration: configuration)
-        controller.completionWithItemsHandler = { _, _, _, _ in finish() }
+        controller.completionWithItemsHandler = { _, _, _, error in finish(error != nil) }
         return controller
     }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

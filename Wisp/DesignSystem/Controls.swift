@@ -2,7 +2,7 @@ import SwiftUI
 
 extension View {
     func wispField() -> some View {
-        textFieldStyle(.plain).padding(.horizontal, 12).padding(.vertical, 10)
+        textFieldStyle(.plain).autocorrectionDisabled().writingToolsBehavior(.disabled).padding(.horizontal, 12).padding(.vertical, 10)
             .frame(minHeight: WispStyle.minimumTap).wispOutline()
     }
 

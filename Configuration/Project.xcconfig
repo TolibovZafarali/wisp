@@ -1,0 +1,19 @@
+// One base identifier keeps the host, embedded extension and tests together.
+WISP_BUNDLE_ID = app.wisp.Wisp
+WISP_APP_GROUP = group.$(WISP_BUNDLE_ID)
+WISP_CONTAINER = iCloud.$(WISP_BUNDLE_ID)
+WISP_SERVICES = 0
+WISP_MAC_IDENTITY = -
+
+// Enable only with provisioned profiles for both targets.
+WISP_APP_FLAGS_1 = WISP_CLOUD WISP_SHARE
+WISP_SHARE_FLAGS_1 = WISP_SHARE
+WISP_MAC_APP_0 = Configuration/LocalMac.entitlements
+WISP_MAC_SHARE_0 = Configuration/LocalMacShare.entitlements
+WISP_MAC_APP_1 = Configuration/SignedMac.entitlements
+WISP_MAC_SHARE_1 = Configuration/SignedMacShare.entitlements
+WISP_PHONE_APP_1 = Configuration/SignedPhone.entitlements
+WISP_PHONE_SHARE_1 = Configuration/SignedPhoneShare.entitlements
+
+// Optional untracked overrides. Leave absent for the local evaluation build.
+#include? "Personal.xcconfig"

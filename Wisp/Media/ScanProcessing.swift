@@ -76,10 +76,26 @@ struct ScanPage: Identifiable, Sendable {
     }
 
     let id = UUID()
+    let sourceID: UUID
     let source: Source
     var edits: ScanAdjustments
 
+    static func availableBytes(after pages: [ScanPage]) throws -> Int {
+        var remaining = PDFTools.interactiveLimit
+        var seen = Set<UUID>()
+        for page in pages where seen.insert(page.sourceID).inserted {
+            switch page.source {
+            case .image(let data, _), .pdf(let data, _):
+                guard data.count <= remaining else { throw MediaFailure.tooLarge }
+                remaining -= data.count
+            }
+        }
+        return remaining
+    }
+
     static func load(_ input: Data, color: ScanColor) throws -> [ScanPage] {
+        guard input.count <= PDFTools.interactiveLimit else { throw MediaFailure.tooLarge }
+        let sourceID = UUID()
         let settings = ScanAdjustments(color: color)
         if let images = CGImageSourceCreateWithData(input as CFData, nil),
            CGImageSourceGetType(images) as String? != "com.adobe.pdf" {
@@ -88,12 +104,23 @@ struct ScanPage: Identifiable, Sendable {
             return try (0..<count).map { index in
                 try Task.checkCancellation()
                 try autoreleasepool { _ = try PDFTools.image(images, index: index) }
-                return ScanPage(source: .image(input, index), edits: settings)
+                return ScanPage(sourceID: sourceID, source: .image(input, index), edits: settings)
             }
         }
         let pdf = try PDFTools.open(input)
         guard pdf.allowsCopying && pdf.allowsDocumentAssembly else { throw MediaFailure.restricted }
-        return (0..<pdf.pageCount).map { ScanPage(source: .pdf(input, $0), edits: settings) }
+        return (0..<pdf.pageCount).map { ScanPage(sourceID: sourceID, source: .pdf(input, $0), edits: settings) }
+    }
+
+    func inspect() throws -> [ScanWarning] {
+        // The contrast and sharpness checks use a 320-pixel sample. Avoid rendering
+        // a print-size page just to reduce it again, but retain the true size check.
+        if case .pdf(let data, let index) = source {
+            let page = try RenderedPage(PDFTools.open(data), at: index)
+            let size = try page.rasterSize()
+            return try ScanWarning.inspect(page.bitmap(maxSide: 1024), shorterSide: min(size.width, size.height))
+        }
+        return try ScanWarning.inspect(original())
     }
 
     func original() throws -> CGImage {
@@ -152,6 +179,7 @@ struct ScanJob: Sendable {
 
     func prepare() throws -> (original: Data, edited: Data) {
         guard !pages.isEmpty, mode != .card || pages.count <= 2 else { throw MediaFailure.invalidPage }
+        _ = try ScanPage.availableBytes(after: pages)
         let combined = mode == .card && bothSidesTogether && pages.count == 2
         let original: Data
         if pages.count == 1 {
@@ -165,7 +193,7 @@ struct ScanJob: Sendable {
                 context.endPDFPage()
             }
         } else {
-            original = try PDFTools.merge(pages.map { try $0.uneditedPDF() })
+            original = try PDFTools.assembleScan(pages)
         }
         let unchanged = !combined && mode != .receipt && pages.allSatisfy { $0.edits == ScanAdjustments() }
         let fullQuality = unchanged ? original : try PDFTools.makePDF(pageCount: combined ? 1 : pages.count) { context, index in
@@ -211,11 +239,11 @@ enum ScanWarning: String, Sendable, CaseIterable {
     case blur = "Possible blur"
     case glare = "Possible glare"
 
-    static func inspect(_ input: CGImage) -> [ScanWarning] {
+    static func inspect(_ input: CGImage, shorterSide: Int? = nil) -> [ScanWarning] {
         let width = 320
         let height = 320
         var result = [ScanWarning]()
-        if min(input.width, input.height) < 500 { result.append(.resolution) }
+        if (shorterSide ?? min(input.width, input.height)) < 500 { result.append(.resolution) }
         var pixels = [UInt8](repeating: 0, count: width * height)
         pixels.withUnsafeMutableBytes { buffer in
             guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,

@@ -140,8 +140,12 @@ struct VaultSecrets: Sendable {
         }
     }
 
+    static func normalizedRecoveryKey(_ key: String) -> String {
+        key.filter { !$0.isWhitespace && $0 != "-" }.uppercased()
+    }
+
     private static func wrappingKey(_ key: String, id: UUID) throws -> SymmetricKey {
-        let raw = Array(key.utf8.filter { ![9, 10, 13, 32, 45].contains($0) })
+        let raw = Array(normalizedRecoveryKey(key).utf8)
         guard raw.count == 64 else { throw VaultError.recoveryKey }
         var bytes = Data()
         for offset in stride(from: 0, to: raw.count, by: 2) {

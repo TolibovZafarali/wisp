@@ -1,5 +1,7 @@
 # Wisp implementation checklist
 
+See the [December security and reliability review](Review.md) for the latest observed results, outstanding findings and limits of each verification.
+
 Updated December 17, 2026. The original workspace contained an iPhone Home screen, five fictional documents, reusable SwiftUI components and tests. No approved reference PNG was present. The original SwiftUI layout, monochrome style, original Home captures and test cases were retained as the baseline. This is now one native application target for iPhone and Mac with a share extension and isolated test targets.
 
 ## Implemented and exercised locally
@@ -38,7 +40,7 @@ Checked items describe the implemented scope. Separate device checks and limits 
 
 - [ ] A valid signing team and device provisioning for trusted installations. No account, certificate, profile or purchase changes have been made.
 - [ ] A common App Group and extension provisioning for incoming shares. The default build suppresses the unavailable share destination.
-- [ ] A private development container shared by both app IDs, user opt-in, and a live two-device sync and recovery drill. [Configuration and installation](Installation.md) provides the specific settings and schema.
+- [ ] A private development container for the main app on both platforms, user opt-in, and a live two-device sync and recovery drill. Only the App Group is shared with the extension. [Configuration and installation](Installation.md) provides the specific settings and schema.
 
 ## Limits and unfinished verification
 

@@ -13,20 +13,23 @@ enum MediaWork {
         }
     }
 
-    static func read(_ urls: [URL]) throws -> [Data] {
+    static func read(_ urls: [URL], maximumBytes: Int = PDFTools.interactiveLimit) throws -> [Data] {
         var total = 0
         return try urls.map { url in
             try Task.checkCancellation()
+            guard url.isFileURL else { throw MediaFailure.unreadable }
             let permitted = url.startAccessingSecurityScopedResource()
             defer { if permitted { url.stopAccessingSecurityScopedResource() } }
-            let limit = PDFTools.interactiveLimit - total
-            guard let resource = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
-                  resource.isRegularFile == true, resource.isSymbolicLink != true,
-                  let size = resource.fileSize else { throw MediaFailure.unreadable }
+            let limit = min(maximumBytes, PDFTools.interactiveLimit) - total
+            guard let size = try? VaultFiles.length(url), size > 0 else { throw MediaFailure.unreadable }
             guard size <= limit else { throw MediaFailure.tooLarge }
-            guard let data = try? Data(contentsOf: url), !data.isEmpty else { throw MediaFailure.unreadable }
+            let data: Data
+            do {
+                data = try VaultFiles.read(url, limit: size)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch { throw MediaFailure.unreadable }
             guard data.count == size else { throw MediaFailure.unreadable }
-            guard data.count <= limit else { throw MediaFailure.tooLarge }
             total += data.count
             return data
         }

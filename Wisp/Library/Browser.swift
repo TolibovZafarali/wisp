@@ -45,7 +45,7 @@ struct Filters: Equatable {
         case .month: if doc.created < day.addingTimeInterval(-30 * 86400) { return false }
         case .week: if doc.created < day.addingTimeInterval(-7 * 86400) { return false }
         }
-        let expires = doc.metadata.expirationDate
+        let expires = doc.metadata.expirationNeedsConfirmation ? nil : doc.metadata.expirationDate
         switch expiration {
         case .all: return true
         case .none: return expires == nil
@@ -70,9 +70,9 @@ struct Presentation: Identifiable {
 final class Browser {
     var destination = Destination.home
     var folderID: UUID?
-    var query = ""
+    var query = "" { didSet { if oldValue != query { selected = [] } } }
     var sorting = SortMode.recent
-    var filters = Filters()
+    var filters = Filters() { didSet { if oldValue != filters { selected = [] } } }
     var grid = false
     var searchSignal = 0
     var selected = Set<UUID>()
@@ -113,6 +113,18 @@ final class Browser {
     }
 
     func finishSelection() { selecting = false; selected = [] }
+
+    var canSort: Bool {
+        query.trimmed.isEmpty && ![.favorites, .opened, .trash].contains(destination)
+    }
+
+    // Reject the whole action if a refresh hid any selected item.
+    func visibleSelection(in library: LibraryState, results: [UUID]?) -> Set<UUID> {
+        guard selecting, !selected.isEmpty else { return [] }
+        guard query.trimmed.isEmpty || selected.isSubset(of: results ?? []),
+              selected.isSubset(of: scoped(library).map(\.id)) else { return [] }
+        return selected
+    }
 
     func show(_ panel: Panel) { self.panel = Presentation(panel: panel) }
 

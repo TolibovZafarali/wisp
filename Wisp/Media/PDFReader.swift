@@ -1,6 +1,39 @@
 import PDFKit
 import SwiftUI
 
+// PDFKit's default URL handler hands links to the system. Keep imported documents
+// inside the reader and leave printing to the explicit toolbar command.
+@MainActor final class LocalPDFView: PDFView {
+    // PDFKit forwards other callbacks such as scale changes. Never make the view its own delegate.
+    private final class LinkDelegate: NSObject, @MainActor PDFViewDelegate {
+        @MainActor func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
+            (sender as? LocalPDFView)?.blockedAction?()
+        }
+    }
+
+    private let linkDelegate = LinkDelegate()
+
+    func restrictActions() { delegate = linkDelegate }
+
+    var blockedAction: (() -> Void)?
+
+    override func perform(_ action: PDFAction) {
+        guard Self.isLocal(action) else { blockedAction?(); return }
+        super.perform(action)
+    }
+
+    static func isLocal(_ action: PDFAction) -> Bool {
+        if action is PDFActionGoTo { return true }
+        guard let named = action as? PDFActionNamed else { return false }
+        switch named.name {
+        case .nextPage, .previousPage, .firstPage, .lastPage, .goBack, .goForward, .goToPage, .find, .zoomIn, .zoomOut:
+            return true
+        default: return false
+        }
+    }
+
+}
+
 struct PDFTextMatch: Sendable {
     let page: Int
     let range: NSRange?
@@ -44,6 +77,7 @@ struct PDFReader<Actions: View>: View {
     @State private var matches = [PDFTextMatch]()
     @State private var match = 0
     @State private var searching = false
+    @State private var blockedAction = false
     @State private var error: String?
     @FocusState private var focused: Bool
     #if os(iOS)
@@ -92,6 +126,11 @@ struct PDFReader<Actions: View>: View {
             else { ProgressView() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .alert("Document action blocked", isPresented: $blockedAction) {
+            Button("OK") {}
+        } message: {
+            Text("For your privacy, Wisp blocks external links and embedded commands in PDFs.")
+        }
         .task(id: data) {
             error = nil
             view = nil
@@ -99,7 +138,9 @@ struct PDFReader<Actions: View>: View {
             term = ""
             do {
                 let document = try PDFTools.open(data, password: password)
-                let reader = PDFView()
+                let reader = LocalPDFView()
+                reader.restrictActions()
+                reader.blockedAction = { [flag = $blockedAction] in flag.wrappedValue = true }
                 reader.displayMode = .singlePageContinuous
                 reader.displayDirection = .vertical
                 reader.backgroundColor = .white
@@ -164,7 +205,7 @@ struct PDFReader<Actions: View>: View {
             HStack(spacing: 0) {
                 TextField("Find in document", text: $term)
                     .textFieldStyle(.plain).focused($focused)
-                    .autocorrectionDisabled().submitLabel(.search)
+                    .autocorrectionDisabled().writingToolsBehavior(.disabled).submitLabel(.search)
                     .onSubmit { focused = false }
                     .padding(.horizontal, 10)
                     .frame(minHeight: WispStyle.minimumTap)

@@ -16,7 +16,9 @@ final class Library {
     var notice: String?
     var processing: String?
     var activity: String?
-    var lastActivity = Date()
+    @ObservationIgnored private var activityInstant = ContinuousClock.now
+    @ObservationIgnored var lastActivity = Date() { didSet { activityInstant = .now } }
+    private(set) var restoredAt: Date?
     var syncEnabled = false
     var syncMessage = ""
     var busy = false
@@ -27,13 +29,14 @@ final class Library {
     @ObservationIgnored private var locking: Task<Void, Never>?
     @ObservationIgnored private var transferJob: Task<LibraryState, Error>?
     @ObservationIgnored var notifications: Task<Void, Never>?
+    @ObservationIgnored var nextReminderRefresh = Date.distantFuture
     @ObservationIgnored var syncJob: Task<Void, Never>?
     @ObservationIgnored var waiting: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var writing = false
     @ObservationIgnored var requestedPasswords: [UUID: String] = [:]
     @ObservationIgnored var queuedURLs = [URL]()
     @ObservationIgnored var lastRetry = Date.distantPast
-    @ObservationIgnored var syncing = false
+    private(set) var syncing = false
     @ObservationIgnored var shareImporting = false
     @ObservationIgnored var lastSync = Date.distantPast
 
@@ -63,7 +66,7 @@ final class Library {
         guard phase == .checking, !busy else { return }
         busy = true
         defer { busy = false }
-        TemporaryOutput.clean()
+        if !fixture { TemporaryOutput.clean() }
         #if DEBUG
         if fixture {
             do {
@@ -132,7 +135,6 @@ final class Library {
                 loaded = try await vault.joinCloud(key: key)
 
             }
-            guard token == session else { await vault.lock(); return }
             if !fixture {
                 switch mode {
                 case .create, .restore: UserDefaults.standard.set(false, forKey: "syncEnabled")
@@ -140,11 +142,16 @@ final class Library {
                 default: break
                 }
             }
+            guard token == session else {
+                await vault.lock()
+                phase = vault.exists ? .locked : .setup
+                return
+            }
             try opened(loaded)
         } catch {
             await vault.lock()
             phase = vault.exists ? .locked : .setup
-            report(error)
+            if token == session { report(error) }
         }
     }
 
@@ -161,14 +168,25 @@ final class Library {
             syncEnabled = cloudAvailable && UserDefaults.standard.bool(forKey: "syncEnabled")
             UserDefaults.standard.set(preferences.biometrics, forKey: "useBiometrics")
         }
+        restoredAt = vault.files.restoredAt
+        let token = session
         Task {
-            if state.deleted.contains(where: { ($0.deleted ?? .now).timeIntervalSinceNow < -29 * 86400 }) {
-                do {
-                    try await update { $0.expire() }
-                    try await vault.compact()
-                } catch { if phase == .open { report(error) } }
+            guard token == session else { return }
+            if let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: .now),
+               state.documents.contains(where: { ($0.deleted ?? .distantFuture) <= cutoff && $0.problem != "Deletion conflict" }) {
+                if let end = LibraryState.restoreGraceEnd(restoredAt), Date.now < end {
+                    notice = "Check Recently Deleted. Automatic removal is paused until " + end.formatted() + " after this restore."
+                } else {
+                    do {
+                        try await update { $0.expire(restoredAt: restoredAt) }
+                        try requireOpen(token)
+                        try await vault.compact()
+                    } catch { if session == token { report(error) } }
+                }
             }
+            guard token == session else { return }
             await drainInbox()
+            guard token == session else { return }
             retryWork()
             refreshReminders()
             if syncEnabled { await synchronize() }
@@ -196,19 +214,38 @@ final class Library {
         transferJob?.cancel()
         syncMessage = ""
         notifications?.cancel()
+        nextReminderRefresh = .distantFuture
         requestedPasswords.removeAll()
+        queuedURLs.removeAll()
+        restoredAt = nil
+        #if os(macOS)
+        PrivateClipboard.clearIfOwned()
+        #endif
         activity = nil
         processing = nil
         notice = nil
         phase = vault.exists ? .locked : .setup
         state = LibraryState()
-        TemporaryOutput.clean()
+        if !fixture { TemporaryOutput.clean() }
         locking = Task { await vault.lock() }
+    }
+
+    private var expired: Bool {
+        let timeout = preferences.lockMinutes * 60
+        let elapsed = Date().timeIntervalSince(lastActivity)
+        return elapsed < 0 || elapsed >= Double(timeout) || activityInstant.duration(to: .now) >= .seconds(timeout)
+    }
+
+    func recordActivity() {
+        guard phase == .open else { return }
+        // A late first input must not reset a timeout missed during sleep or a blocked event loop.
+        if expired { lock() } else { lastActivity = .now }
     }
 
     func tick() {
         guard phase == .open else { return }
-        if Date().timeIntervalSince(lastActivity) > Double(preferences.lockMinutes * 60) { lock(); return }
+        if expired { lock(); return }
+        if Date.now >= nextReminderRefresh { refreshReminders() }
         if Date().timeIntervalSince(lastRetry) > 90 { retryWork() }
         if syncEnabled && Date().timeIntervalSince(lastSync) > 120 { Task { await synchronize() } }
     }
@@ -322,9 +359,9 @@ final class Library {
 
     func saveDetails(_ edited: Document, remember: Bool) async throws {
         try await update { state in
-            guard let existing = state.document(edited.id), existing.revision.id == edited.revision.id ||
-                    (!existing.confirmed && existing.current == edited.current && existing.deleted == edited.deleted)
-            else { throw LibraryError.busy }
+            guard let existing = state.document(edited.id), existing.deleted == nil,
+                  existing.revision.id == edited.revision.id else { throw LibraryError.busy }
+            guard edited.folderID == nil || state.folder(edited.folderID) != nil else { throw LibraryError.folder }
             let folder = state.path(edited.folderID)
             state.change([edited.id]) { item in
                 item.title = edited.title.trimmed
@@ -370,6 +407,7 @@ final class Library {
                 copy.favoriteOrder = nil
                 state.documents.insert(copy, at: 0)
             }
+            self.refreshReminders()
         }
     }
 
