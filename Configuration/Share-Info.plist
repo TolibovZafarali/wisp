@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>WispAppGroup</key><string>$(WISP_APP_GROUP)</string>
+  <key>CFBundleDisplayName</key><string>Wisp</string>
+  <key>NSExtension</key><dict>
+    <key>NSExtensionAttributes</key><dict>
+      <key>NSExtensionActivationRule</key>
+#if WISP_SHARE
+      <dict>
+        <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>25</integer>
+        <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>25</integer>
+      </dict>
+#else
+      <string>FALSEPREDICATE</string>
+#endif
+    </dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+    <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).ShareController</string>
+  </dict>
+</dict>
+</plist>

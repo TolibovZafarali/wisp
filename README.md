@@ -1,0 +1,44 @@
+# Wisp
+
+A private document library for iPhone and Mac. Wisp uses a SwiftUI interface, a shared encrypted vault, local recognition, optional on-device organization and optional private iCloud synchronization. Both targets require version 26 or later of their operating system. There are no package dependencies, analytics, remote inference services or application subscriptions.
+
+**Use fictional records for now.** The real device signing, authentication, camera, notification, recovery and cross-device checks in the [validation guide](docs/Testing.md) are still open. Preserve independent originals and a verified backup before changing an installation.
+
+## Run locally
+
+1. Open [Wisp.xcodeproj](Wisp.xcodeproj) with Xcode. The verified toolchain is Xcode 27.3 and Swift 6. Select the **Wisp** scheme.
+2. Choose **My Mac** or an iPhone simulator with iOS 26 or later. Press **⌘R**. Wisp starts at vault setup. Use **⌘U** to run the tests.
+3. For a review without enrollment, use a Debug build. In **Product → Scheme → Edit Scheme → Run → Arguments**, add the launch argument `-WispFixtures`. Run again. This opens a fresh temporary library with five synthetic PDFs and an in-memory credential. Remove the argument before setting up your own vault. Release builds omit this path.
+4. For real authentication and a physical installation, follow the [signing and setup guide](docs/Installation.md). The default build leaves private iCloud and the incoming share extension off. Import from Files or Finder works independently.
+
+## First use
+
+- On the first device, choose **Create vault**. Record the generated recovery key offline, enter it again, then approve device authentication. The recovery key is shown once. The on-device model is optional. Review the [recovery instructions](docs/Recovery.md) before storing anything important.
+- If you already have an encrypted backup or a synced vault, start with **Restore encrypted backup** or **Join existing iCloud vault** on the empty destination. Creating another independent vault first prevents a destructive restore.
+- Choose **Import files**, **Choose photos** or **Scan**. On Mac you can also drop files into the browser. Wisp encrypts originals before processing. It files high-confidence matches and places uncertain results in **Needs Review**. Import from within a folder to keep that location.
+- Open a document for its preview. The top menu includes version history, recognized text, reprocessing and original export. The reader’s lower toolbar contains page editing, printing and **Export or split**. Review any redacted copy before sharing it.
+- Tap the ellipsis for filters, selection, grid view, sorting, recent activity, deleted items and Settings. Long-press or right-click rows for actions. In Favorites list view, use the reorder menu to move items up or down.
+- Mac shortcuts include **⌘O** to import, **⇧⌘N** for a folder, **⇧⌘S** to scan, **⌘F** to search, **⌘1–3** to change views, **⌘,** for settings and **⌘L** to lock. Command-click adds documents to a selection.
+
+## Project map
+
+| Directory | Responsibility |
+| --- | --- |
+| `Wisp/App`, `Home`, `Views`, `DesignSystem` | Window, onboarding, workspace, viewer, sheets and reusable monochrome controls |
+| `Wisp/Shared`, `Library` | Documents, versions, folders, conflict rules, background work, local reminders and transactional updates |
+| `Wisp/Security` | Authentication, authenticated encryption, atomic files, backups, recovery command, ZIP streaming and optional synchronization |
+| `Wisp/Intelligence` | PDF, image and Office text extraction, local recognition, language processing, classification, naming, search and duplicate analysis |
+| `Wisp/Media`, `Platform` | Camera and scanner, native reader, page tools, export, printing, redaction, privacy and platform integration |
+| `Transfer`, `WispShare`, `Configuration` | Encrypted share inbox, share extension, Info property lists and signing templates |
+| `WispTests`, `WispUITests`, `Screenshots` | Tests, synthetic workflows and captured native windows and screens |
+
+## Documentation
+
+- [Feature checklist and remaining limits](docs/Progress.md)
+- [Installation, optional capabilities and operating costs](docs/Installation.md)
+- [Build results and physical-device checklist](docs/Testing.md)
+- [Screenshot index](Screenshots/README.md)
+- [Security architecture and threat model](docs/Security.md)
+- [Encrypted backup, restore and standalone retrieval](docs/Recovery.md)
+- [Scanning, editing, compression and redaction](docs/Scanning.md)
+- [Extraction, organization and offline search](docs/Organization.md)

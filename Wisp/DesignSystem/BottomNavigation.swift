@@ -1,0 +1,68 @@
+import SwiftUI
+
+struct BottomNavigation: View {
+    enum Item: String, CaseIterable {
+        case home = "Home"
+        case folders = "Folders"
+        case favorites = "Favorites"
+
+        var symbol: String {
+            switch self {
+            case .home: "house"
+            case .folders: "folder"
+            case .favorites: "star"
+            }
+        }
+    }
+
+    let selection: Item
+    let onSelect: (Item) -> Void
+    let onScan: () -> Void
+
+    var body: some View {
+        HStack(spacing: WispStyle.Space.barGap) {
+            HStack(spacing: 0) {
+                ForEach(Item.allCases, id: \.self) { item in
+                    tab(item)
+                }
+            }
+            .wispOutline()
+
+            Button(action: onScan) {
+                Image(systemName: "doc.viewfinder")
+                    .font(.system(size: WispStyle.Icon.scan, weight: .medium))
+                    .foregroundStyle(WispStyle.paper)
+                    .frame(width: WispStyle.barHeight, height: WispStyle.barHeight)
+                    .background(WispStyle.ink, in: WispStyle.rectangle)
+            }
+            .accessibilityLabel("Scan document")
+            .accessibilityIdentifier("scan")
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, WispStyle.Space.barInset)
+    }
+
+    private func tab(_ item: Item) -> some View {
+        let selected = selection == item
+        return Button {
+            onSelect(item)
+        } label: {
+            VStack(spacing: WispStyle.Space.tabGap) {
+                Image(systemName: item.symbol)
+                    .symbolVariant(selected ? .fill : .none)
+                    .font(.system(size: WispStyle.Icon.tab, weight: .medium))
+                    .frame(height: WispStyle.Icon.tab + 2)
+                Text(item.rawValue)
+                    .font(WispStyle.Typography.tab)
+                    .fontWeight(selected ? .bold : .medium)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity, minHeight: WispStyle.barHeight)
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("navigation.\(item.rawValue.lowercased())")
+    }
+}
