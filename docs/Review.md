@@ -187,6 +187,8 @@ Caching the next free archive suffix reduced a 10,000-entry identical-title ZIP 
 
 ## Physical installation and release gates
 
+The later [private installation procedure](Installation.md#private-iphone-installation) supersedes the development-device setup in this historical review.
+
 Read the [installation instructions](Installation.md) and [device checklist](Testing.md#required-physical-and-signed-checks) before changing identities. The existing Xcode project targets native macOS 26 and iPhone on iOS 26 or later. One development signing identity was visible locally, with no configured project team or matching exact-ID cached profiles found. The listed physical phone was disconnected. No profile was generated or fetched.
 
 1. **Keep the local evaluation separate.** Open `Wisp.xcodeproj`, choose the shared Wisp scheme and use My Mac or a simulator. The default `app.wisp.Wisp` and `app.wisp.Wisp.Share` are local defaults. The extension activation rule is `FALSEPREDICATE`. The Mac uses Sign to Run Locally. This does not establish a stable trusted Keychain identity. Never replace an existing installation as a recovery experiment.

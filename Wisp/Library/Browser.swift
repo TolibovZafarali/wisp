@@ -57,6 +57,7 @@ struct Filters: Equatable {
 
 enum Panel {
     case settings, scan, filters
+    case reviewImport(ImportRequest)
     case folder(Folder), edit(Document), detail(UUID), move(Set<UUID>)
     case transfer(TransferItem)
 }
@@ -81,6 +82,7 @@ final class Browser {
     var panel: Presentation?
     var pickFiles = false
     var pickPhotos = false
+    var reviewImports = false
     var deletingFolder: Folder?
     var purging = Set<UUID>()
     var replacing: UUID?

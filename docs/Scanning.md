@@ -17,6 +17,16 @@ When you save, Wisp creates a PDF of the accepted pages before Wisp’s enhancem
 
 **Add from Files** within Scan treats selected files as page sources. To keep the exact original file bytes, including a JPEG, TIFF, protected PDF or signed form, use **Import files** from the library. To retrieve the first version, choose **Export original** in the document menu.
 
+## Filing a scan
+
+The optional instructions field appears in every scan mode, even when import review is off. Enter a request before capture or in the [scan editor](../Screenshots/Import/iPhone-Scan-editor.png) before saving. Leave it empty for automatic filing. The field expands as you type. Use Return on iPhone or Option–Return on Mac for another line.
+
+One request applies to the entire saved document. For a [two-sided card](../Screenshots/Import/iPhone-Card-instructions.png), enter “This belongs to my younger brother” once. The same request applies whether you combine the sides or keep them on separate pages. For a multipage receipt, try “This is a receipt for business expenses. Add this to Favorites.”
+
+Save the scan before locking Wisp. Locking can discard unsaved pages and draft instructions. Once saved, the vault protects the document and any pending request. Open **Edit details** to correct the result. Saving those changes clears any pending instructions.
+
+For separate documents with different filing requests, save each scan individually or use [batch import](Organization.md#add-filing-instructions) from the library. Where available, **Save to Wisp** in the share extension also supports a common request and individual overrides.
+
 ## Reader and page edits
 
 [PDFKit](https://developer.apple.com/documentation/pdfkit/pdfview) provides native scrolling, selection, zoom and page thumbnails. Search first uses selectable text on each page and then checks that page’s available recognized text. For an image-only match, Wisp navigates to the matching page. Use **Recognized text** in the document menu to read or copy the transcription.
@@ -51,9 +61,11 @@ Custom limits use decimal KB and MB. When splitting into separate PDFs, the maxi
 
 Interactive source selection and generated PDFs have a 256 MiB limit. A multi-file page export accepts up to 180 MB of combined entries before ZIP assembly. Input images are limited to 64 million pixels per frame. Rendered PDF bitmaps are capped at 20 million pixels and 8,192 pixels per side. Rendering operates page by page, but the source, output and unsaved captures still require memory. Split unusually long jobs into smaller batches. For originals or multi-document selections above 64 MiB, Wisp offers direct streaming to a chosen folder. You can share that file through Files or Finder. Encrypted backup and full-library ZIP export also stream large originals.
 
-## Repeatable simulator checks
+## Repeatable checks with fictional pages
 
-The iOS UI tests open an isolated library. `ScanEditorTests` also sets `-WispScanPages` with `-WispFixtures` in a Debug simulator build. This feeds two generated office-supply pages into the same editor as a new capture. The test corrects a sideways page, moves it, changes contrast, applies the change to both pages, saves to the test vault and opens the resulting PDF. The camera and system file picker are never invoked. The input hook is excluded from release builds and physical devices.
+The interface tests open an isolated library. `ScanEditorTests` sets `-WispScanPages` with `-WispFixtures` in a Debug simulator build. This feeds two generated office-supply pages into the same editor as a new capture. The test corrects a sideways page, moves it, changes contrast, applies the change to both pages, saves to the test vault and opens the resulting PDF.
+
+`ImportReviewTests` checks the saved scan title on Mac and the iPhone simulator. A separate simulator test switches to ID card mode and checks that combining two fictional pages preserves the requested title. These tests bypass the camera and system file picker. The generated pages are available only in Debug builds on Mac and the iOS simulator.
 
 `HomeTests.testViewerPageToolsAndExportReview` opens a fictional PDF, draws a redaction and generates the finished copy for inspection. The test stops before sharing or saving outside Wisp.
 
@@ -62,6 +74,7 @@ The iOS UI tests open an isolated library. `ScanEditorTests` also sets `-WispSca
 Use only fictional documents.
 
 - On iPhone, check camera denial, permission recovery, automatic and manual capture, corner adjustment, flash, blur, glare and a long receipt. Inspect fronts and backs of a two-sided card and export the first version.
+- Scan a fictional card with an explicit title and owner. Check both fields after saving, then import a second example with the instructions blank to verify automatic filing.
 - Repeat with a rotated multipage scan. Change the order, retake a page, crop a margin, adjust shadows and compare both versions.
 - On Mac, test Continuity Camera with a nearby compatible iPhone, cancel a capture and repeat with multiple pages.
 - Verify keyboard dismissal, larger text sizes, the smallest supported screen, a narrow Mac preview pane and full-screen zoom.

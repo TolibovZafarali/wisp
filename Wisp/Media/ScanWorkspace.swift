@@ -1,13 +1,14 @@
 import SwiftUI
-#if DEBUG && os(iOS) && targetEnvironment(simulator)
+#if DEBUG && (os(macOS) || targetEnvironment(simulator))
 import CoreText
 #endif
 
 struct ScanWorkspace: View {
-    let onSave: (Data, Data) async throws -> Void
+    let onSave: (Data, Data, String) async throws -> Void
     private let defaultColor: ScanColor
     @Environment(\.dismiss) private var dismiss
     @State private var quality: PDFQuality
+    @State private var filing = ""
     @State private var limit = FileSizeLimit()
     @State private var mode = ScanMode.document
     @State private var combineSides = true
@@ -25,7 +26,7 @@ struct ScanWorkspace: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     init(color: ScanColor = .original, quality: PDFQuality = .original,
-         onSave: @escaping (Data, Data) async throws -> Void) {
+         onSave: @escaping (Data, Data, String) async throws -> Void) {
         defaultColor = color
         _quality = State(initialValue: quality)
         self.onSave = onSave
@@ -36,6 +37,7 @@ struct ScanWorkspace: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     MediaPicker(title: "Mode", value: $mode)
+                    if !pages.isEmpty { filingField }
                     if let removed {
                         Button {
                             let index = min(removed.index, pages.count)
@@ -54,6 +56,7 @@ struct ScanWorkspace: View {
                         Text(instructions).foregroundStyle(WispStyle.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     capture
+                    if pages.isEmpty { filingField }
                     if !pages.isEmpty {
                         Divider()
                         if mode == .card && pages.count == 2 { Toggle("Both sides on one page", isOn: $combineSides) }
@@ -74,7 +77,7 @@ struct ScanWorkspace: View {
                 }
                 .buttonStyle(MediaButtonStyle(primary: true))
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                .disabled(mode == .card && pages.count > 2)
+                .disabled((mode == .card && pages.count > 2) || !InstructionField.isValid(filing))
                 .padding(.horizontal, WispStyle.Space.page)
                 .padding(.vertical, 12)
             }
@@ -82,7 +85,7 @@ struct ScanWorkspace: View {
         .disabled(task != nil)
         .overlay { if task != nil { ProgressView().padding().wispOutline() } }
         .interactiveDismissDisabled(!pages.isEmpty || removed != nil || task != nil)
-        #if DEBUG && os(iOS) && targetEnvironment(simulator)
+        #if DEBUG && (os(macOS) || targetEnvironment(simulator))
         .onAppear {
             let arguments = ProcessInfo.processInfo.arguments
             guard arguments.contains("-WispFixtures"), arguments.contains("-WispScanPages"),
@@ -124,6 +127,11 @@ struct ScanWorkspace: View {
             Button("Discard", role: .destructive) { dismiss() }
         }
         .onDisappear { task?.cancel() }
+    }
+
+    @ViewBuilder private var filingField: some View {
+        InstructionField(text: $filing, identifier: "instructions.scan")
+        if !filing.trimmed.isEmpty { InstructionNotice() }
     }
 
     private var instructions: String {
@@ -380,7 +388,7 @@ struct ScanWorkspace: View {
                 let job = ScanJob(pages: pages, mode: mode, bothSidesTogether: combineSides, quality: quality,
                                   maximumBytes: try quality == .custom ? limit.bytes() : nil)
                 let result = try await MediaWork.run { try job.prepare() }
-                try await onSave(result.original, result.edited)
+                try await onSave(result.original, result.edited, filing.trimmed)
                 dismiss()
             } catch is CancellationError {
             } catch { issue = error.localizedDescription }
@@ -388,7 +396,7 @@ struct ScanWorkspace: View {
     }
 }
 
-#if DEBUG && os(iOS) && targetEnvironment(simulator)
+#if DEBUG && (os(macOS) || targetEnvironment(simulator))
 /// The first fictional page is sideways so a clockwise turn corrects it in the editor.
 private enum ScannerExamples {
     static func images() throws -> [Data] {

@@ -152,6 +152,10 @@ struct DetailsEditor: View {
 
     var body: some View {
         FormPanel(title: "Document details") {
+            if document.filingRequest != nil {
+                Text("Filing instructions are pending. Saving details replaces them with your changes.")
+                    .font(.callout).foregroundStyle(WispStyle.secondary)
+            }
             LabeledField("Title", $document.title)
             FolderChoice(label: "Folder", selection: $document.folderID)
             LabeledField("Document type", $document.metadata.type)
@@ -181,12 +185,15 @@ struct DetailsEditor: View {
             if document.metadata.expirationNeedsConfirmation {
                 Text("Check the printed expiration date before saving.").font(.callout)
             }
-            if document.metadata.expirationDate != nil {
+            if document.metadata.expirationDate != nil || document.reminderDays?.isEmpty == false {
+                if document.metadata.expirationDate == nil {
+                    Text("Choose an expiration date to schedule reminders.").font(.footnote)
+                }
                 Toggle("Use default reminders", isOn: Binding(get: { document.reminderDays == nil },
                     set: { document.reminderDays = $0 ? nil : library.preferences.reminderDays }))
                 if document.reminderDays != nil {
-                    ForEach([90,60,30,14,7,1], id: \.self) { day in
-                        Toggle(day == 1 ? "1 day before" : "\(day) days before", isOn: Binding(get: {
+                    ForEach(Set([90, 60, 30, 14, 7, 1] + (document.reminderDays ?? [])).sorted(by: >), id: \.self) { day in
+                        Toggle(day == 0 ? "On expiration day" : day == 1 ? "1 day before" : "\(day) days before", isOn: Binding(get: {
                             document.reminderDays?.contains(day) == true
                         }, set: { value in
                             document.reminderDays?.removeAll { $0 == day }

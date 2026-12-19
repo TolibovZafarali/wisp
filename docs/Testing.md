@@ -1,8 +1,22 @@
 # Validation and release gates
 
-**Latest results** are in the [security and reliability review](Review.md). The earlier development runs below are retained for comparison and overlap with the new suites. Use the physical-device checklist at the end of this page for the remaining release gates.
+## Private build 1.0 (1)
 
-Local verification took place December 17, 2026 using Xcode 27.3, Apple silicon macOS 26.7.3 and iOS 26.5 simulators. All documents, identities and accounts used by tests were fictional. The tests that require an unlocked vault use an isolated temporary directory and in-memory test credential. They use the actual storage, recognition, export and recovery services. There is no test bypass for a normal user vault.
+The [previous review](Review.md) and earlier runs below overlap with these tests. Each platform total counts one complete run. Model checks ran against Apple Foundation Models on this Mac and in the simulator. No physical iPhone was used.
+
+| Check | Verified outcome |
+| --- | --- |
+| Native Mac | 127 service and 6 interface tests passed, with no skips. |
+| iPhone simulator | 125 service and 18 interface tests passed, with no skips on iPhone 17 Pro Max, iOS 26.5. |
+| Optional instructions | Covered blank and conflicting requests, user priority, nested folders, per-file overrides, unavailable models, hostile document text, encrypted pending work, in-place PDF edits, replacement dates and manual changes. Reviewed [native and simulated captures](../Screenshots/README.md). |
+| Signed Mac | A hardened, sandboxed Release build opened from Applications at initial setup. macOS registered the embedded extension from Applications. Separate processes signed with the installed host and extension permissions tested an isolated Keychain entry and encrypted App Group handoff. The host refused unauthenticated reads. The extension could not see the host item. The test removed its files and item. This leaves real enrollment, user authentication and system share-sheet interaction for physical testing. |
+| iOS Release | Verified arm64 archive, extension, symbols, camera and Face ID usage strings, opaque 1024-pixel icon, privacy manifests and App Group. Apple validation passed on December 18. Both targets passed strict signature checks after distribution signing with debugger access disabled. The signed host carries `TFInternalTestingOnly = true`. Neither target has CloudKit access in this build. |
+| Internal TestFlight | On December 18, 2026, Apple showed build 1.0 (1) as Testing for iPhone on iOS 26 or later. Wisp Personal had one internal tester and one build. Confirmed the invitation reached the intended inbox. Actual installation and device testing remain unverified. Apple displayed 90 days remaining, giving an estimated expiration of March 18, 2027. |
+| Private cloud | Two isolated vaults on the Mac used the real private Development database with a random test head and fictional data. Verified a recovery-key join, file bytes, request, folder, divergent edits, conflict copies, integrity and encrypted backup restore. Removed test records. Separate development-signed builds for both platforms carried the Production entitlement during build inspection only. No production schema or data was changed. Current local releases omit CloudKit. |
+
+Use the [physical checklist](#required-physical-and-signed-checks) below for the remaining checks. Test enrollment and live authentication before storing anything important.
+
+Earlier local verification took place December 17, 2026 using Xcode 27.3, Apple silicon macOS 26.7.3 and iOS 26.5 simulators. All documents, identities and accounts used by tests were fictional. The tests that require an unlocked vault use an isolated temporary directory and in-memory test credential. They use the actual storage, recognition, export and recovery services. There is no test bypass for a normal user vault.
 
 ## Earlier build and test record
 
@@ -47,8 +61,8 @@ On 2,400 documents with about 10 MB of searchable text, six median engine times 
 In Xcode choose the **Wisp** scheme and run **Product → Test** on My Mac, then on a simulator. For the command line, substitute an installed simulator from `xcrun simctl list devices available`. Use a fresh result path if you add `-resultBundlePath`.
 
 ```sh
-xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO WISP_BUNDLE_ID=app.wisp.IsolatedReview WISP_SERVICES=0 test
-xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' -parallel-testing-enabled NO WISP_BUNDLE_ID=app.wisp.IsolatedReview WISP_SERVICES=0 test
+xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=macOS,arch=arm64' -parallel-testing-enabled NO WISP_BUNDLE_ID=app.wisp.IsolatedReview WISP_MAC_IDENTITY=- DEVELOPMENT_TEAM= WISP_SERVICES=0 test
+xcodebuild -project Wisp.xcodeproj -scheme Wisp -destination 'platform=iOS Simulator,name=iPhone 17 Pro Max,OS=26.5' -parallel-testing-enabled NO WISP_BUNDLE_ID=app.wisp.IsolatedReview WISP_MAC_IDENTITY=- DEVELOPMENT_TEAM= WISP_SERVICES=0 test
 ```
 
 In the Test report, expand the individual interface tests to view their attachments. Use temporary directories and generated data. Never use personal records in a test or capture an enrollment key.
@@ -62,6 +76,7 @@ Use a throwaway library containing fictional data only. Do not erase the working
 - [ ] Check timeout during reading, input activity, backgrounding, task switcher, device lock, Mac display sleep, user switching and returning after a timeout. Recheck with a document, modal sheet, password prompt and export in progress.
 - [ ] Try camera denial and grant. Compare automatic and manual captures, flash, rotated pages, crop, glare and blur warnings, a two-sided ID, receipt, retake, page order and the unenhanced version. Test Continuity Camera and Finder drops.
 - [ ] Import multiple fictional documents via Files, iCloud Drive, photo picker, Finder and the provisioned share extension. Include a damaged file, wrong PDF password, a large file, a near-duplicate, a mixed batch and a disconnected provider. Confirm every successful file by hash.
+- [ ] Turn on import review. Give a batch a shared folder and override one item with its own name and folder. Add a favorite and a reminder, then manually change them. Edit a scan while processing is deferred. Verify that the manual choices survive a retry and that a replacement updates the printed expiry.
 - [ ] Exercise offline recognition, confirm a folder and owner, force-quit during a multi-page job, reopen and verify resumed pages and search. Repeat with the on-device model unavailable. Check spelling variations, bilingual scans and several similar family names.
 - [ ] Test Dynamic Type and VoiceOver, large titles, dark system appearance, mouse and keyboard operation, zoom, multiple selection, nested folders, empty views and long filenames.
 - [ ] Receive a discreet test notification. Change reminder offsets, deny access, delete and restore the document, and check pending reminders and time-zone changes.

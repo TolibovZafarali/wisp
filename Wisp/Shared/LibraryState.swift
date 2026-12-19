@@ -100,7 +100,27 @@ struct LibraryState: VaultState, Equatable {
         normalize()
     }
 
-    mutating func destination(_ parts: [String]) -> UUID? {
+    mutating func destination(_ parts: [String], explicit: Bool = false) -> UUID? {
+        if explicit {
+            // Validate the whole request before creating any nodes, even if a prefix exists.
+            guard (1...6).contains(parts.count), parts.allSatisfy({
+                (1...60).contains($0.count) && $0 == $0.safeLabel && !$0.contains("..")
+            }) else { return nil }
+            var parent: UUID?
+            for name in parts {
+                let matches = folders.filter {
+                    $0.parent == parent && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+                }
+                if matches.count > 1 { return nil }
+                if let existing = matches.first { parent = existing.id }
+                else {
+                    let id = filingID(parent: parent ?? Self.rootNamespace, name: name)
+                    folders.append(Folder(id: id, name: name, parent: parent, revision: Revision(id: id)))
+                    parent = id
+                }
+            }
+            return parent
+        }
         guard let category = parts.first, let root = folders.first(where: {
             $0.parent == nil && $0.name.localizedCaseInsensitiveCompare(category) == .orderedSame
         }) else { return nil }
@@ -123,6 +143,8 @@ struct LibraryState: VaultState, Equatable {
         }
         return parent
     }
+
+    private static let rootNamespace = UUID(uuidString: "00000000-0000-4000-8000-000000000000")!
 
     // Two offline devices filing under the same parent must create one logical folder.
     private func filingID(parent: UUID, name: String) -> UUID {
@@ -177,6 +199,7 @@ struct LibraryState: VaultState, Equatable {
               preferences.reminderDays.allSatisfy({ (0...36500).contains($0) }),
               documents.allSatisfy({ doc in
                   !doc.versions.isEmpty && purged[doc.id] == nil &&
+                  InstructionLimits.accepts(doc.filingRequest?.text ?? "") &&
                   doc.versions.allSatisfy { $0.id != inboxKey && $0.byteCount > 0 } &&
                   doc.reminderDays?.allSatisfy { (0...36500).contains($0) } != false &&
                   doc.deleted?.timeIntervalSinceReferenceDate.isFinite != false

@@ -2,7 +2,7 @@
 
 A private document library for iPhone and Mac. Wisp uses a SwiftUI interface, a shared encrypted vault, local recognition, optional on-device organization and optional private iCloud synchronization. Both targets require version 26 or later of their operating system. There are no package dependencies, analytics, remote inference services or application subscriptions.
 
-**Use fictional records for now.** The real device signing, authentication, camera, notification, recovery and cross-device checks in the [validation guide](docs/Testing.md) are still open. Preserve independent originals and a verified backup before changing an installation.
+**Use fictional records for now.** The physical iPhone authentication, camera, notification, recovery and cross-device checks in the [validation guide](docs/Testing.md) are still open. Preserve independent originals and a verified backup before changing an installation.
 
 ## Run locally
 
@@ -16,6 +16,7 @@ A private document library for iPhone and Mac. Wisp uses a SwiftUI interface, a 
 - On the first device, choose **Create vault**. Record the generated recovery key offline, enter it again, then approve device authentication. The recovery key is shown once. The on-device model is optional. Review the [recovery instructions](docs/Recovery.md) before storing anything important.
 - If you already have an encrypted backup or a synced vault, start with **Restore encrypted backup** or **Join existing iCloud vault** on the empty destination. Creating another independent vault first prevents a destructive restore.
 - Choose **Import files**, **Choose photos** or **Scan**. On Mac you can also drop files into the browser. Wisp encrypts originals before processing. It files high-confidence matches and places uncertain results in **Needs Review**. Import from within a folder to keep that location.
+- To [add filing instructions](docs/Organization.md), use **… → Import instructions** on iPhone or **Review imports** on Mac before choosing files, photos or drops. Scans already show the optional field. A separate instruction on an individual file replaces the batch request for that file. Leaving review off keeps file imports immediate.
 - Open a document for its preview. The top menu includes version history, recognized text, reprocessing and original export. The reader’s lower toolbar contains page editing, printing and **Export or split**. Review any redacted copy before sharing it.
 - Tap the ellipsis for filters, selection, grid view, sorting, recent activity, deleted items and Settings. Long-press or right-click rows for actions. In Favorites list view, use the reorder menu to move items up or down.
 - Mac shortcuts include **⌘O** to import, **⇧⌘N** for a folder, **⇧⌘S** to scan, **⌘F** to search, **⌘1–3** to change views, **⌘,** for settings and **⌘L** to lock. Command-click adds documents to a selection.

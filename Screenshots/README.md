@@ -1,6 +1,21 @@
 # Wisp screenshot index
 
-These are native screenshots of Wisp on iOS 26.5 simulators and macOS 26.7.3. All documents are fictional. The Mac images are restricted to the application window. No recovery key, personal record or live cloud account is shown. The scanner pages are locally generated inputs to the real page editor. Camera controls require an iPhone.
+The application screenshots show Wisp on iOS 26.5 simulators and macOS 26.7.3. All documents are fictional. The Mac screenshots show only the application window. No recovery key, personal record or live cloud account is shown. Camera controls require an iPhone.
+
+## Import and scan instructions
+
+The [filing guide](../docs/Organization.md#add-filing-instructions) explains how the shared and individual fields work. The [scanning guide](../docs/Scanning.md#filing-a-scan) covers both sides of a card and multipage documents.
+
+| Environment | Captures |
+| --- | --- |
+| iPhone 17 Pro simulator | [Import instructions switch](Import/iPhone-Library-menu.png) · [Batch review](Import/iPhone-Import-review.png) · [Individual override](Import/iPhone-Individual-instructions.png) |
+| iPhone 17 Pro simulator | [Scan editor](Import/iPhone-Scan-editor.png) · [Multipage instructions](Import/iPhone-Scan-instructions.png) · [ID card mode](Import/iPhone-Card-instructions.png) |
+| Native Mac app | [Batch review](Import/Mac-Import-review.png) · [Multiline request and individual override](Import/Mac-Individual-instructions.png) · [Scan instructions](Import/Mac-Scan-instructions.png) |
+| Mac share extension previews | [One file](Import/Mac-share-preview-single.png) · [Three files](Import/Mac-share-preview-batch.png) |
+
+The scan editor received two locally generated office-supply pages. The first page starts sideways for rotation tests. The ID card example uses those same pages to demonstrate combining the front and back. The extension images are standalone layout previews. They do not verify delivery through a live system share sheet.
+
+The earlier platform sets below predate the optional instructions field.
 
 ## iPhone 17 Pro Max
 
@@ -23,4 +38,4 @@ The [compact set](iPhone-SE/) includes [Home](iPhone-SE/Home.png), [extra-large 
 
 [Welcome](Mac/Setup.png) · [Restore](Mac/Restore.png) · [Locked](Mac/Locked.png) · [Empty](Mac/Empty-library.png) · [Home](Mac/Home.png) · [Reader](Mac/Preview.png) · [Narrow window](Mac/Reader-resized.png) · [Folders](Mac/Folders.png) · [Favorites](Mac/Favorites.png) · [Settings](Mac/Settings.png)
 
-The three original Home PNGs at the root of this directory are retained for visual comparison with the earlier iPhone project. Current screenshots are in the platform folders.
+The three original Home PNGs at the root of this directory are retained for visual comparison with the earlier iPhone project.

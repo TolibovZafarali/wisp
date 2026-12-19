@@ -136,7 +136,7 @@ struct DocumentDetail: View {
             else { edit = true }
         } label: {
             HStack {
-                Text(doc.similarID == nil ? (doc.problem ?? "Review document details") : "Review possible duplicate")
+                Text(doc.similarID == nil ? (doc.problem ?? (doc.filingRequest == nil ? "Review document details" : "Filing instructions pending")) : "Review possible duplicate")
                     .font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                 Spacer()
                 Image(systemName: "chevron.right")

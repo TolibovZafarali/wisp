@@ -2,6 +2,7 @@
 WISP_BUNDLE_ID = app.wisp.Wisp
 WISP_APP_GROUP = group.$(WISP_BUNDLE_ID)
 WISP_CONTAINER = iCloud.$(WISP_BUNDLE_ID)
+WISP_CLOUD_ENVIRONMENT = Development
 WISP_SERVICES = 0
 WISP_MAC_IDENTITY = -
 
@@ -14,6 +15,14 @@ WISP_MAC_APP_1 = Configuration/SignedMac.entitlements
 WISP_MAC_SHARE_1 = Configuration/SignedMacShare.entitlements
 WISP_PHONE_APP_1 = Configuration/SignedPhone.entitlements
 WISP_PHONE_SHARE_1 = Configuration/SignedPhoneShare.entitlements
+
+// Mode 2 provisions encrypted incoming shares independently of CloudKit.
+WISP_APP_FLAGS_2 = WISP_SHARE
+WISP_SHARE_FLAGS_2 = WISP_SHARE
+WISP_MAC_APP_2 = Configuration/InboxMac.entitlements
+WISP_MAC_SHARE_2 = Configuration/SignedMacShare.entitlements
+WISP_PHONE_APP_2 = Configuration/SignedPhoneShare.entitlements
+WISP_PHONE_SHARE_2 = Configuration/SignedPhoneShare.entitlements
 
 // Optional untracked overrides. Leave absent for the local evaluation build.
 #include? "Personal.xcconfig"

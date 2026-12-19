@@ -61,6 +61,7 @@
                 "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(WISP_MAC_SHARE_$(WISP_SERVICES))";
                 "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(WISP_PHONE_SHARE_$(WISP_SERVICES))";
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(WISP_SHARE_FLAGS_$(WISP_SERVICES))";
+                PROVISIONING_PROFILE_SPECIFIER = "$(WISP_EXTENSION_PROFILE)";
                 PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID).Share";
                 PRODUCT_NAME = WispShare;
                 SKIP_INSTALL = YES;
@@ -81,6 +82,7 @@
                 "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "$(WISP_MAC_SHARE_$(WISP_SERVICES))";
                 "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = "$(WISP_PHONE_SHARE_$(WISP_SERVICES))";
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(WISP_SHARE_FLAGS_$(WISP_SERVICES))";
+                PROVISIONING_PROFILE_SPECIFIER = "$(WISP_EXTENSION_PROFILE)";
                 PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID).Share";
                 PRODUCT_NAME = WispShare;
                 SKIP_INSTALL = YES;
@@ -432,6 +434,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../Frameworks",
 				);
+				PROVISIONING_PROFILE_SPECIFIER = "$(WISP_HOST_PROFILE)";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -461,6 +464,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../Frameworks",
 				);
+				PROVISIONING_PROFILE_SPECIFIER = "$(WISP_HOST_PROFILE)";
 				PRODUCT_BUNDLE_IDENTIFIER = "$(WISP_BUNDLE_ID)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};

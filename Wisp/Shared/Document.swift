@@ -26,6 +26,26 @@ struct FileVersion: Codable, Equatable, Sendable, Identifiable {
     var ext: String { (filename as NSString).pathExtension.lowercased() }
 }
 
+/// Present only in the authenticated catalog while the import is awaiting processing.
+/// Manual changes take precedence over a request that resumes after an interruption.
+struct FilingRequest: Codable, Equatable, Sendable {
+    let text: String
+    var folderChanged = false
+    var favoriteChanged = false
+}
+
+/// Keep only the selected fields stable when recognition runs again.
+/// Dates, organizations and other printed evidence can still be refreshed.
+struct FilingOverrides: Codable, Equatable, Sendable {
+    var keepTitle: Bool
+    var useFolderCategory: Bool
+    var owner: String?
+    var type: String?
+    var vehicle: String?
+    var year: Int?
+    var tags: [String]
+}
+
 struct Document: Identifiable, Equatable, Codable, Sendable {
     enum Kind: String, Codable, Sendable {
         case insurance, lease, payStub, taxReturn, utilityBill, file
@@ -49,6 +69,8 @@ struct Document: Identifiable, Equatable, Codable, Sendable {
     var recognitionRequest: UUID?
     var pending = true
     var modelPending = false
+    var filingRequest: FilingRequest?
+    var filingOverrides: FilingOverrides?
     var problem: String?
     var similarID: UUID?
     var thumbnail: Data?
@@ -75,8 +97,12 @@ struct Document: Identifiable, Equatable, Codable, Sendable {
                      folder: folder, metadata: metadata, pages: pages, added: created, favorite: favorite)
     }
 
-    mutating func append(_ version: FileVersion) {
+    mutating func append(_ version: FileVersion, editing: Bool = false) {
         versions.append(version)
+        if !editing {
+            filingRequest = nil
+            filingOverrides = nil
+        }
         pages = []
         thumbnail = nil
         recognitionRequest = UUID()

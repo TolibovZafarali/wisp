@@ -31,6 +31,19 @@ private struct SearchFocus {
     var subjects: [String]
 }
 
+@Generable
+enum FilingRole: Sendable {
+    case title, folder, owner, tag, uncertain
+}
+
+@Generable
+struct FilingProposal: Sendable {
+    @Guide(description: "title if the document is named, folder for destination, owner for person, tag for other context, uncertain if ambiguous.")
+    var role: FilingRole
+    @Guide(description: "One short label copied verbatim, excluding verbs and pronouns.")
+    var value: String
+}
+
 enum LocalReader {
     static var available: Bool {
         if case .available = SystemLanguageModel.default.availability { return true }
@@ -98,6 +111,30 @@ enum LocalReader {
             options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 80)
         )
         return response?.content.subjects ?? []
+    }
+
+    // A fresh session only sees the user's text. It has no document, search or vault access.
+    static func directions(
+        _ text: String, availability: SystemLanguageModel.Availability = SystemLanguageModel.default.availability
+    ) async -> (proposal: FilingProposal?, pending: Bool) {
+        guard case .available = availability, !Task.isCancelled else { return (nil, true) }
+        let session = LanguageModelSession(
+            model: SystemLanguageModel.default, tools: [],
+            instructions: """
+                Extract one requested filing label for one new document from the user's JSON string.
+                Use only exact words in the string. Do not infer or translate names.
+                Never repeat a sentence as a label. Mark uncertain or incompatible requests for review.
+                """
+        )
+        do {
+            let response = try await session.respond(
+                to: encoded(text), generating: FilingProposal.self,
+                options: GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 100)
+            )
+            return (response.content, false)
+        } catch {
+            return (nil, !available || Task.isCancelled || isTransient(error))
+        }
     }
 
     private static func encoded(_ input: String) -> String {

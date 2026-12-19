@@ -36,15 +36,20 @@ Checked items describe the implemented scope. Separate device checks and limits 
 - [ ] Real provider integration for Photos, Files, Finder drops and external shares. Printer and AirDrop delivery. Schedule and receive local notifications on each device.
 - [ ] Extended library usage on the target phones, thermal and memory pressure, accessibility and multilingual text recognition. The Mac model and Vision were exercised on generated test material.
 
-## Blocked by configuration
+## Private installation
 
-- [ ] A valid signing team and device provisioning for trusted installations. No account, certificate, profile or purchase changes have been made.
-- [ ] A common App Group and extension provisioning for incoming shares. The default build suppresses the unavailable share destination.
-- [ ] A private development container for the main app on both platforms, user opt-in, and a live two-device sync and recovery drill. Only the App Group is shared with the extension. [Configuration and installation](Installation.md) provides the specific settings and schema.
+- [x] Add optional on-device filing instructions for single and batch imports, camera and card scans, Mac drops and encrypted shares. Keep incomplete requests in the encrypted catalog and allow manual correction.
+- [x] Register both app identities, provision the share group and verify signed Mac and iOS Release products. Create the App Store Connect record and a single-tester internal group with automatic distribution off.
+- [x] Exercise the private development container using two isolated clients on one Mac. Verify recovery join, encrypted document transfer, folder path and conflict copies. Remove temporary test records.
+- [x] Authenticate Xcode, complete Apple validation and verify that the signed package restricts testing to internal users.
+- [x] Upload 1.0 (1) through TestFlight Internal Only on December 18.
+- [x] Verify processing, internal-only status, device requirements and entitlements in App Store Connect. Save private test instructions.
+- [x] Submit the owner-confirmed encryption answer for 1.0 (1) and verify the saved build metadata. Assign the build only to Wisp Personal. App Store Connect shows Testing with one invited tester. Verified delivery of the invitation on December 18, 2026.
+- [ ] Obtain approval before deploying production schema changes. Verify a cloud-enabled installation on two physical devices. The current local builds leave synchronization off. See [Configuration and installation](Installation.md).
 
 ## Limits and unfinished verification
 
-- No independent security audit, physical loss-and-recovery drill, live private database test, years-long use, or broad accessibility certification has occurred. Do not use this as the only copy of sensitive records.
+- No independent security audit, physical loss-and-recovery drill, two-device production sync test, years-long use, or broad accessibility certification has occurred. Do not use this as the only copy of sensitive records.
 - Recognition runs off the main thread while unlocked. The iPhone cancels work on background lock, gives an active catalog commit limited completion time and resumes saved processing after unlock. There is no guaranteed unattended, locked-device OCR or cloud worker. Sync is periodic while open and retries after local activity and unlock.
 - The document model keeps all searchable text and small thumbnails in an authenticated catalog. Large collections still require memory for the index and a catalog rewrite on commit. Processing is bounded. The app previews sources up to 256 MiB. Unencrypted ZIP and encrypted backup streaming provide retrieval for larger files. Unsaved camera sessions and sources interrupted before commit require another capture or import.
 - Classification and recognition can be incomplete. Some complex Office formats yield partial text. Office previews are text-based, and form edits and signature preservation require the source application. Uzbek OCR was unavailable on the tested Vision runtime. See [Organization](Organization.md) and [Scanning](Scanning.md).

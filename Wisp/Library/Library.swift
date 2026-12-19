@@ -34,7 +34,6 @@ final class Library {
     @ObservationIgnored var waiting: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored var writing = false
     @ObservationIgnored var requestedPasswords: [UUID: String] = [:]
-    @ObservationIgnored var queuedURLs = [URL]()
     @ObservationIgnored var lastRetry = Date.distantPast
     private(set) var syncing = false
     @ObservationIgnored var shareImporting = false
@@ -53,6 +52,8 @@ final class Library {
     }
 
     #if DEBUG
+    @ObservationIgnored var directionsAvailable: Bool?
+
     init(testDirectory: URL) {
         fixture = true
         vault = DocumentVault(testDirectory: testDirectory)
@@ -216,7 +217,6 @@ final class Library {
         notifications?.cancel()
         nextReminderRefresh = .distantFuture
         requestedPasswords.removeAll()
-        queuedURLs.removeAll()
         restoredAt = nil
         #if os(macOS)
         PrivateClipboard.clearIfOwned()
@@ -334,7 +334,10 @@ final class Library {
         perform {
             try await self.update { state in
                 let order = Date().timeIntervalSince1970
-                state.change([id]) { $0.favoriteOrder = $0.favorite ? nil : order }
+                state.change([id]) {
+                    $0.favoriteOrder = $0.favorite ? nil : order
+                    $0.filingRequest?.favoriteChanged = true
+                }
                 if let i = state.folders.firstIndex(where: { $0.id == id }) {
                     state.folders[i].favoriteOrder = state.folders[i].favoriteOrder == nil ? order : nil
                     state.folders[i].revision.advance()
@@ -370,6 +373,8 @@ final class Library {
                 item.metadata = edited.metadata
                 item.metadata.expirationNeedsConfirmation = false
                 item.reminderDays = edited.reminderDays
+                item.filingRequest = nil
+                item.filingOverrides = nil
                 item.confirmed = true
                 item.modelPending = false
                 item.needsReview = item.similarID != nil
@@ -390,6 +395,7 @@ final class Library {
                 item.folderID = folder
                 item.folder = path.isEmpty ? "Unfiled" : path
                 item.keepFolder = true
+                item.filingRequest?.folderChanged = true
                 item.needsReview = item.similarID != nil || item.metadata.expirationNeedsConfirmation || item.problem != nil
             }
         }
@@ -405,6 +411,7 @@ final class Library {
                 copy.opened = nil
                 copy.created = Date()
                 copy.favoriteOrder = nil
+                copy.filingRequest = nil
                 state.documents.insert(copy, at: 0)
             }
             self.refreshReminders()

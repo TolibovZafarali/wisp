@@ -4,7 +4,10 @@ DEVELOPMENT_TEAM = YOUR_TEAM_ID
 WISP_BUNDLE_ID = com.example.Wisp
 WISP_MAC_IDENTITY = Apple Development
 
-// Keep 0 until both App Group and CloudKit profiles are ready.
+// 0 local only, 2 encrypted share inbox, 1 inbox plus private CloudKit.
+// Use 2 with App Group profiles while the production schema is unavailable.
 WISP_SERVICES = 0
 // WISP_APP_GROUP = group.com.example.Wisp
 // WISP_CONTAINER = iCloud.com.example.Wisp
+// After production schema approval, use this for a cloud-enabled release.
+// WISP_CLOUD_ENVIRONMENT[config=Release] = Production

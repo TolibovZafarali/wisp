@@ -222,6 +222,11 @@ struct HomeView: View {
             QuietMessage(title: "No documents yet", message: "Scan a document or import a file to get started.")
             ActionRow("Import files", "square.and.arrow.down") { browser.pickFiles = true }
             ActionRow("Choose photos", "photo") { browser.pickPhotos = true }
+            #if os(iOS)
+            @Bindable var nav = browser
+            Toggle("Review imports to add instructions", isOn: $nav.reviewImports)
+                .toggleStyle(CheckStyle()).font(.subheadline)
+            #endif
         } else {
             switch browser.destination {
             case .favorites: QuietMessage(title: "No favorites yet", message: "Favorite a folder or document to keep it here.")
@@ -251,6 +256,14 @@ struct LibraryMenu: View {
         Menu {
             Button("Import files", systemImage: "square.and.arrow.down") { nav.pickFiles = true }
             Button("Choose photos", systemImage: "photo") { nav.pickPhotos = true }
+            Button("Import instructions", systemImage: nav.reviewImports ? "checkmark.square.fill" : "square") {
+                nav.reviewImports.toggle()
+            }
+            .accessibilityValue(nav.reviewImports ? "On" : "Off")
+            .accessibilityHint("Review files and photos to add instructions before import.")
+            #if os(iOS)
+            .menuActionDismissBehavior(.disabled)
+            #endif
             Button("Scan", systemImage: "doc.viewfinder") { nav.show(.scan) }
             Divider()
             if !nav.scoped(library.state).isEmpty {

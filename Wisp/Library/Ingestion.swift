@@ -2,14 +2,24 @@ import CryptoKit
 import Foundation
 
 extension Library {
-    func importFiles(_ files: [URL], replacing: UUID? = nil, into folder: UUID? = nil) async {
-        guard phase == .open else { queuedURLs.append(contentsOf: files); return }
+    func importFiles(_ files: [URL], replacing: UUID? = nil, into folder: UUID? = nil,
+                     instructions: [String] = []) async {
+        // External URLs are held by the root view until unlock and, when selected, review.
+        guard phase == .open else { return }
+        guard instructions.isEmpty || (replacing == nil && instructions.count == files.count &&
+              instructions.allSatisfy(InstructionLimits.accepts)) else {
+            notice = "Check the instructions for each file and try again."
+            return
+        }
         let token = session
         beginImport()
         defer { endImport(token) }
         var failures = [Int]()
         var batch = [(index: Int, file: FileVersion)]()
         var bytes = 0
+        func text(for index: Int) -> String {
+            instructions.indices.contains(index - 1) ? instructions[index - 1] : ""
+        }
         let expected = replacing.flatMap { state.document($0)?.current?.id }
         for (index, url) in files.enumerated() {
             guard token == session else { return }
@@ -29,7 +39,7 @@ extension Library {
             if batch.count > 1 {
                 do {
                     try await update { state in
-                        for entry in batch { state.addDocument([entry.file], into: folder) }
+                        for entry in batch { state.addDocument([entry.file], into: folder, instructions: text(for: entry.index)) }
                     }
                     batch.removeAll(keepingCapacity: true)
                     retryWork()
@@ -40,7 +50,7 @@ extension Library {
             }
             for entry in batch {
                 guard token == session else { return }
-                do { try await insert([entry.file], replacing: replacing, expected: expected, into: folder) }
+                do { try await insert([entry.file], replacing: replacing, expected: expected, into: folder, instructions: text(for: entry.index)) }
                 catch {
                     guard token == session else { return }
                     failures.append(entry.index)
@@ -57,24 +67,27 @@ extension Library {
         activity = nil
     }
 
-    func importData(_ data: Data, name: String, into folder: UUID? = nil, share: UUID? = nil) async throws {
+    func importData(_ data: Data, name: String, into folder: UUID? = nil, share: UUID? = nil, instructions: String = "") async throws {
         let token = session
         try requireOpen(token)
+        guard InstructionLimits.accepts(instructions) else { throw LibraryError.size }
         if let share, state.processedShares.contains(share) { return }
         let version = try await FileIO.version(data: data, name: name, vault: vault)
         try requireOpen(token)
-        try await insert([version], into: folder, share: share)
+        try await insert([version], into: folder, share: share, instructions: instructions)
     }
 
-    func scanned(_ original: Data, edited: Data, into folder: UUID?) async throws {
+    func scanned(_ original: Data, edited: Data, into folder: UUID?, instructions: String = "") async throws {
         let token = session
         beginImport()
         defer { endImport(token) }
+        try requireOpen(token)
+        guard InstructionLimits.accepts(instructions) else { throw LibraryError.size }
         let first = try await FileIO.version(data: original, name: "Scan.pdf", vault: vault)
         var versions = [first]
         if edited != original { versions.append(try await FileIO.version(data: edited, name: "Scan.pdf", vault: vault)) }
         try requireOpen(token)
-        try await insert(versions, into: folder)
+        try await insert(versions, into: folder, instructions: instructions)
     }
 
     func savePDF(_ data: Data, replacing id: UUID, expected: UUID) async throws {
@@ -84,22 +97,23 @@ extension Library {
         let version = try await FileIO.version(data: data, name: "Edited.pdf", vault: vault)
         try requireOpen(token)
         guard state.document(id)?.current?.id == expected else { throw LibraryError.busy }
-        try await insert([version], replacing: id, expected: expected)
+        try await insert([version], replacing: id, expected: expected, editing: true)
     }
 
     func insert(_ versions: [FileVersion], replacing id: UUID? = nil, expected: UUID? = nil,
-                into folder: UUID? = nil, share: UUID? = nil) async throws {
+                into folder: UUID? = nil, share: UUID? = nil, instructions: String = "", editing: Bool = false) async throws {
         guard let version = versions.last else { throw LibraryError.empty }
         try await update { state in
             if let share, !state.processedShares.insert(share).inserted { return }
             if let id {
                 guard let previous = state.document(id), previous.deleted == nil,
                       expected == nil || expected == previous.current?.id else { throw LibraryError.missing }
-                state.change([id]) { $0.append(version) }
+                state.change([id]) { $0.append(version, editing: editing) }
             } else {
-                state.addDocument(versions, into: folder)
+                state.addDocument(versions, into: folder, instructions: instructions)
             }
         }
+        if id != nil { refreshReminders() }
         retryWork()
     }
 
@@ -108,9 +122,6 @@ extension Library {
         shareImporting = true
         let token = session
         defer { shareImporting = false }
-        let urls = queuedURLs
-        queuedURLs.removeAll()
-        if !urls.isEmpty { await importFiles(urls) }
         guard token == session, let dir = ShareInbox.directory else { return }
         do {
             if state.inboxKey == nil {
@@ -130,7 +141,7 @@ extension Library {
                     if !state.processedShares.contains(share) {
                         let payload = try await Task.detached { try ShareInbox.read(url, privateBytes: key) }.value
                         try requireOpen(token)
-                        try await importData(payload.data, name: payload.name, share: share)
+                        try await importData(payload.data, name: payload.name, share: share, instructions: payload.instructions ?? "")
                     }
                     try requireOpen(token)
                     guard state.processedShares.contains(share) else { continue }
@@ -143,6 +154,13 @@ extension Library {
         } catch { if token == session { report(error) } }
     }
 
+    private var canProcessDirections: Bool {
+        #if DEBUG
+        if fixture, let directionsAvailable { return directionsAvailable }
+        #endif
+        return Organizer.isModelAvailable
+    }
+
     func retryWork() {
         guard phase == .open, worker == nil else { return }
         lastRetry = .now
@@ -152,7 +170,9 @@ extension Library {
             var attempted = Set<UUID>()
             while !Task.isCancelled && session == token {
                 guard let next = state.documents.last(where: {
-                    $0.deleted == nil && !attempted.contains($0.recognitionRequest ?? $0.id) && ($0.pending || ($0.modelPending && preferences.localModel && Organizer.isModelAvailable))
+                    guard $0.deleted == nil, !attempted.contains($0.recognitionRequest ?? $0.id) else { return false }
+                    return $0.pending || ($0.modelPending && preferences.localModel && Organizer.isModelAvailable)
+                        || ($0.filingRequest != nil && $0.problem == nil && canProcessDirections)
                 }) else { break }
                 attempted.insert(next.recognitionRequest ?? next.id)
                 await process(next, token: token)
@@ -213,7 +233,7 @@ extension Library {
         do {
             guard file.byteCount <= 256 * 1024 * 1024 else { throw LibraryError.size }
             let pages: [String]
-            if !item.pending && item.modelPending && !item.pages.isEmpty {
+            if !item.pending && (item.modelPending || item.filingRequest != nil) && !item.pages.isEmpty {
                 pages = item.pages
             } else {
                 let data = try await vault.read(file.id)
@@ -230,6 +250,16 @@ extension Library {
             let settings = preferences
             let result = await Organizer.analyze(pages: pages, useModel: settings.localModel && !item.confirmed, family: settings.family)
             try requireOpen(token)
+            // Only an explicit request enables this separate, one-import session.
+            // Document text stays in the extraction pipeline.
+            var directions: FilingDirections?
+            if let request = item.filingRequest, !item.confirmed {
+                let available = canProcessDirections
+                directions = await FilingDirections.resolve(request.text, evidence: result.metadata,
+                                                           family: settings.family, useModel: available,
+                                                           modelAvailable: available)
+                try requireOpen(token)
+            }
             var candidate = item
             candidate.pages = pages
             candidate.metadata = result.metadata
@@ -239,7 +269,8 @@ extension Library {
             try await update { state in
                 guard let i = state.documents.firstIndex(where: { $0.id == item.id && $0.deleted == nil && $0.current?.id == file.id }) else { return }
                 var doc = state.documents[i]
-                guard doc.recognitionRequest == item.recognitionRequest else { return }
+                guard doc.recognitionRequest == item.recognitionRequest,
+                      doc.confirmed || doc.filingRequest?.text == item.filingRequest?.text else { return }
                 if !doc.confirmed && (settings.localModel != state.preferences.localModel || settings.family != state.preferences.family) {
                     // Ignore stale suggestions and retry with the updated consent and family list.
                     doc.pages = pages
@@ -257,22 +288,34 @@ extension Library {
                 if !conflict { doc.problem = nil }
                 if !doc.confirmed {
                     doc.metadata = result.metadata
+                    // Resolve remembered destinations with the corrected identity.
+                    let saved = doc.filingOverrides
+                    if !conflict, let owner = directions?.owner ?? saved?.owner { doc.metadata.owner = owner }
+                    if !conflict, let type = directions?.type ?? saved?.type { doc.metadata.type = type }
                     doc.modelPending = result.modelPending && state.preferences.localModel
                     if state.preferences.detectSimilar, let similar,
                        let other = state.document(similar), other.deleted == nil, other.similarID != doc.id {
                         doc.similarID = doc.similarID ?? similar
                     }
                     let label = result.title.safeLabel
-                    let safeToFile = !result.needsReview && !conflict
-                    if safeToFile && state.preferences.automaticNaming && !label.isEmpty { doc.title = label }
-                    else if doc.title == "Document" { doc.title = "Document – " + doc.created.formatted(.dateTime.month().day().year()) }
+                    let safeToFile = !result.needsReview && !conflict && directions?.needsReview != true
+                    if saved?.keepTitle != true {
+                        if safeToFile && state.preferences.automaticNaming && !label.isEmpty { doc.title = label }
+                        else if doc.title == "Document" { doc.title = "Document – " + doc.created.formatted(.dateTime.month().day().year()) }
+                    }
                     let preferred = state.preferences.filingRules[LibraryState.rule(doc.metadata)]
-                    if safeToFile && !doc.keepFolder && state.preferences.automaticFiling {
+                    if safeToFile && !doc.keepFolder && state.preferences.automaticFiling && directions?.path == nil {
                         if let preferred, state.folder(preferred) != nil { doc.folderID = preferred }
                         else { doc.folderID = state.destination(result.path) }
                     }
+                    doc.needsReview = !safeToFile || doc.similarID != nil || doc.metadata.expirationNeedsConfirmation
+                    if let directions, !conflict {
+                        state.apply(directions, to: &doc)
+                    } else if let saved, !conflict {
+                        state.applyFields(saved, to: &doc)
+                    }
                     doc.folder = doc.folderID == nil ? "Unfiled" : state.path(doc.folderID)
-                    doc.needsReview = !safeToFile || doc.folderID == nil || doc.similarID != nil || doc.metadata.expirationNeedsConfirmation
+                    if doc.folderID == nil { doc.needsReview = true }
                 }
                 doc.revision.advance()
                 state.documents[i] = doc
@@ -309,11 +352,58 @@ extension Library {
 }
 
 private extension LibraryState {
-    mutating func addDocument(_ versions: [FileVersion], into folder: UUID?) {
+    mutating func apply(_ directions: FilingDirections, to doc: inout Document) {
+        guard let request = doc.filingRequest else { return }
+        if let title = directions.title { doc.title = title }
+        if let path = directions.path, !request.folderChanged {
+            if let target = destination(path, explicit: true) {
+                doc.folderID = target
+                doc.keepFolder = true
+            } else { doc.needsReview = true }
+        }
+        if let favorite = directions.favorite, !request.favoriteChanged {
+            doc.favoriteOrder = favorite ? (doc.favoriteOrder ?? doc.created.timeIntervalSince1970) : nil
+        }
+        if let days = directions.reminderDays {
+            doc.reminderDays = days
+            if !preferences.reminders { doc.needsReview = true }
+        }
+        let fields = FilingOverrides(keepTitle: directions.title != nil, useFolderCategory: request.folderChanged || directions.path != nil,
+                                     owner: directions.owner, type: directions.type, vehicle: directions.vehicle,
+                                     year: directions.year, tags: directions.tags)
+        applyFields(fields, to: &doc)
+        doc.needsReview = doc.needsReview || directions.needsReview || directions.pending
+        if !directions.pending {
+            doc.filingRequest = nil
+            if fields.keepTitle || fields.useFolderCategory || fields.owner != nil || fields.type != nil ||
+                fields.vehicle != nil || fields.year != nil || !fields.tags.isEmpty {
+                doc.filingOverrides = fields
+            }
+        }
+    }
+
+    func applyFields(_ fields: FilingOverrides, to doc: inout Document) {
+        if let vehicle = fields.vehicle { doc.metadata.vehicle = vehicle }
+        if let year = fields.year { doc.metadata.year = year }
+        let category = fields.useFolderCategory ? lineage(doc.folderID).first?.name : nil
+        let base = [category ?? doc.metadata.tags.first, doc.metadata.type].compactMap { $0 }
+        doc.metadata.tags = []
+        for tag in base + fields.tags where !tag.isEmpty {
+            if !doc.metadata.tags.contains(where: { $0.caseInsensitiveCompare(tag) == .orderedSame }) {
+                doc.metadata.tags.append(tag)
+            }
+        }
+        doc.metadata.summary = [doc.metadata.type, doc.metadata.organization, doc.metadata.owner, doc.metadata.vehicle]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    mutating func addDocument(_ versions: [FileVersion], into folder: UUID?, instructions: String) {
         guard let version = versions.last else { return }
         let exact = documents.last { $0.deleted == nil && $0.hash == version.hash }
         let location = self.folder(folder)
         var doc = Document(title: "Document", folder: location == nil ? "Unfiled" : path(folder), folderID: location?.id)
+        let request = instructions.trimmed
+        if !request.isEmpty { doc.filingRequest = FilingRequest(text: request) }
         doc.versions = versions
         doc.similarID = exact?.id
         doc.needsReview = exact != nil

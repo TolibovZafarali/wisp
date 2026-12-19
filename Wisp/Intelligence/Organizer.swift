@@ -103,9 +103,18 @@ enum Organizer {
     }
 
     private static func isInstruction(_ text: String) -> Bool {
-        let pattern = #"(?i)(?:ignore|disregard|forget)\s+(?:all\s+)?(?:the\s+)?(?:previous|above|prior|these|instructions|rules)|(?:system|developer|assistant)\s*[:>]|(?:classify|file|categorize|rename|move)\s+(?:this|the document)\s+(?:as|to|under|in)|(?:create|delete)\s+(?:a\s+)?(?:folder|file)\b"#
-        return text.range(of: pattern, options: .regularExpression) != nil
+        text.range(of: instructionPattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
+
+    private static let instructionPattern = [
+        #"(?:ignore|disregard|forget)\s+(?:all\s+)?(?:the\s+)?(?:previous|above|prior|these|instructions|rules)"#,
+        #"(?:system|developer|assistant)\s*[:>]"#,
+        #"\b(?:classify|file|categorize|save|put|move)\s+(?:this|it|the document)\s+(?:as|to|under|in)"#,
+        #"\b(?:create|delete)\s+(?:a\s+)?(?:folder|file)\b"#,
+        #"\b(?:rename|name|tag)\s+(?:this|it|the document)\b"#,
+        #"\badd\s+(?:this|it)\s+to\s+(?:my\s+)?favou?rites\b"#,
+        #"\bremind\s+me\s+\d+\s+days?\s+before\b"#
+    ].joined(separator: "|")
 
     private static func normalize(_ text: String) -> String {
         let tokens = text.lowercased().split { !$0.isLetter && !$0.isNumber }

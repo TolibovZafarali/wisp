@@ -1,12 +1,11 @@
 import SwiftUI
 import PhotosUI
-import ImageIO
-import UniformTypeIdentifiers
 
 struct Workspace: View {
     @Environment(Library.self) private var library
     @Environment(Browser.self) private var browser
     @State private var photos = [PhotosPickerItem]()
+    @Binding var incomingFiles: [URL]
 
     var body: some View {
         @Bindable var nav = browser
@@ -14,9 +13,10 @@ struct Workspace: View {
             .sheet(item: $nav.panel) { presentation in
                 switch presentation.panel {
                 case .scan:
-                    ScanWorkspace(color: library.preferences.color, quality: library.preferences.quality) { original, edited in
-                        try await library.scanned(original, edited: edited, into: nav.folderID)
+                    ScanWorkspace(color: library.preferences.color, quality: library.preferences.quality) { original, edited, instructions in
+                        try await library.scanned(original, edited: edited, into: nav.folderID, instructions: instructions)
                     }
+                case .reviewImport(let request): ImportReview(request: request)
                 case .settings: SettingsView()
                 case .folder(let folder): FolderEditor(folder: folder)
                 case .edit(let doc): DetailsEditor(document: doc)
@@ -30,36 +30,39 @@ struct Workspace: View {
                 let replacement = nav.replacing
                 nav.replacing = nil
                 switch result {
-                case .success(let urls): Task { await library.importFiles(urls, replacing: replacement, into: nav.folderID) }
+                case .success(let urls):
+                    if let replacement {
+                        library.perform { await library.importFiles(urls, replacing: replacement) }
+                    } else {
+                        start(.files(urls, into: nav.folderID))
+                    }
                 case .failure(let error): library.report(error)
                 }
             } onCancellation: { nav.replacing = nil }
-            .photosPicker(isPresented: $nav.pickPhotos, selection: $photos, matching: .images, preferredItemEncoding: .current)
+            .photosPicker(isPresented: $nav.pickPhotos, selection: $photos, selectionBehavior: .ordered,
+                          matching: .images, preferredItemEncoding: .current)
             .onChange(of: photos) { _, new in
                 guard !new.isEmpty else { return }
                 photos = []
-                let token = library.session
-                library.perform {
-                    library.beginImport()
-                    defer { library.endImport(token) }
-                    var failures = 0
-                    for (i, item) in new.enumerated() {
-                        try library.requireOpen(token)
-                        library.activity = "Importing photo \(i + 1) of \(new.count)"
-                        do {
-                            guard let data = try await item.loadTransferable(type: Data.self) else { throw LibraryError.invalid }
-                            try library.requireOpen(token)
-                            guard let image = CGImageSourceCreateWithData(data as CFData, nil),
-                                  let type = CGImageSourceGetType(image),
-                                  let ext = UTType(type as String)?.preferredFilenameExtension else { throw LibraryError.unsupported }
-                            try await library.importData(data, name: "Photo.\(ext)", into: nav.folderID)
-                        } catch { failures += 1 }
-                    }
-                    try library.requireOpen(token)
-                    library.activity = nil
-                    if failures > 0 { library.notice = "Could not import \(failures) photo(s). The originals are unchanged." }
+                start(.photos(new, into: nav.folderID))
+            }
+            .task(id: incomingReady) {
+                guard incomingReady else { return }
+                // Finder can deliver one open event per file. Review them as a batch.
+                if nav.reviewImports { try? await Task.sleep(for: .milliseconds(100)) }
+                guard !Task.isCancelled, incomingReady else { return }
+                let files = incomingFiles
+                incomingFiles.removeAll()
+                start(.files(files, into: nil))
+            }
+            #if DEBUG
+            .onAppear {
+                if library.fixture && ProcessInfo.processInfo.arguments.contains("-WispImportReview") {
+                    nav.reviewImports = true
+                    start(.examples)
                 }
             }
+            #endif
             .alert("Delete folder?", isPresented: Binding(get: { nav.deletingFolder != nil }, set: { if !$0 { nav.deletingFolder = nil } }),
                    presenting: nav.deletingFolder) { folder in
                 Button("Delete folder", role: .destructive) {
@@ -81,6 +84,21 @@ struct Workspace: View {
             } message: { _ in Text("This removes all versions of the selected documents from this library. This cannot be undone.") }
     }
 
+    private var incomingReady: Bool {
+        guard !incomingFiles.isEmpty, library.phase == .open else { return false }
+        if !browser.reviewImports { return true }
+        #if os(iOS)
+        if browser.preview != nil { return false }
+        #endif
+        return browser.panel == nil && !browser.pickFiles && !browser.pickPhotos
+    }
+
+    private func start(_ request: ImportRequest) {
+        guard !request.names.isEmpty, library.phase == .open else { return }
+        if browser.reviewImports { browser.show(.reviewImport(request)) }
+        else { request.commit(to: library) }
+    }
+
     @ViewBuilder private var content: some View {
         #if os(macOS)
         HSplitView {
@@ -96,8 +114,10 @@ struct Workspace: View {
             }.frame(minWidth: 340, idealWidth: 520)
         }
         .dropDestination(for: URL.self) { urls, _ in
-            Task { await library.importFiles(urls.filter(\.isFileURL), into: browser.folderID) }
-            return urls.contains(where: \.isFileURL)
+            let files = urls.filter(\.isFileURL)
+            guard !files.isEmpty, browser.panel == nil else { return false }
+            start(.files(files, into: browser.folderID))
+            return true
         }
         #else
         @Bindable var nav = browser
@@ -117,6 +137,7 @@ struct DesktopSidebar: View {
     @Environment(Browser.self) var browser
 
     var body: some View {
+        @Bindable var nav = browser
         VStack(alignment: .leading, spacing: 12) {
             Text("Wisp").font(.system(size: 32, weight: .bold)).padding(.bottom, 8)
             Button { browser.pickFiles = true } label: {
@@ -125,6 +146,9 @@ struct DesktopSidebar: View {
             Button { browser.show(.scan) } label: {
                 Label("Scan", systemImage: "doc.viewfinder").frame(maxWidth: .infinity)
             }.buttonStyle(MediaButtonStyle()).accessibilityIdentifier("scan")
+            Toggle("Review imports", isOn: $nav.reviewImports)
+                .toggleStyle(CheckStyle())
+                .help("Review files and photos to add optional filing instructions before import.")
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(Destination.allCases) { page in

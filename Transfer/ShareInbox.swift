@@ -3,11 +3,22 @@ import Darwin
 import CryptoKit
 import UniformTypeIdentifiers
 
+enum InstructionLimits {
+    static let characters = 1_200
+    static let bytes = 8_192
+
+    static func accepts(_ value: String) -> Bool {
+        value.utf8.count <= bytes && value.count <= characters
+    }
+}
+
 enum ShareInbox {
     struct Payload: Codable, Sendable {
         let name: String
         let data: Data
+        var instructions: String?
     }
+    private static let directedHeader = Data("Wisp share v2\0".utf8)
     static let maxBytes = 24 * 1024 * 1024
     static let supported = ["pdf", "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "txt", "rtf", "doc", "docx", "xls", "xlsx", "csv", "webp", "bmp"]
     static var types: [UTType] { supported.compactMap { UTType(filenameExtension: $0) } }
@@ -50,41 +61,77 @@ enum ShareInbox {
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
         let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: privateBytes)
-        try key.publicKey.rawRepresentation.write(to: url.appendingPathComponent("Recipient"), options: .atomic)
+        let recipient = key.publicKey.rawRepresentation
+        // Only the two signed group members may read this extra secret. It lets
+        // the extension authenticate a request without granting decryption access.
+        let credentials = recipient + authenticator(privateBytes)
+        try credentials.write(to: url.appendingPathComponent("FilingRecipient"), options: [.atomic, .completeFileProtection])
+        try recipient.write(to: url.appendingPathComponent("Recipient"), options: [.atomic, .completeFileProtection])
     }
 
-    private static func derive(_ key: Curve25519.KeyAgreement.PrivateKey, publicKey: Data) throws -> SymmetricKey {
+    private static func authenticator(_ privateBytes: Data) -> Data {
+        let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: privateBytes),
+                                         salt: directedHeader, info: Data("extension authentication".utf8),
+                                         outputByteCount: 32)
+        return key.withUnsafeBytes { Data($0) }
+    }
+
+    private static func derive(_ key: Curve25519.KeyAgreement.PrivateKey, publicKey: Data,
+                               authentication: Data?, id: UUID) throws -> SymmetricKey {
         let recipient = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: publicKey)
         let shared = try key.sharedSecretFromKeyAgreement(with: recipient)
+        if let authentication {
+            // Bind the sealed request to the host's replay-prevention identifier.
+            return shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: authentication,
+                                                  sharedInfo: directedHeader + Data(id.uuidString.utf8),
+                                                  outputByteCount: 32)
+        }
         return shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("Wisp share v1".utf8), sharedInfo: Data(), outputByteCount: 32)
     }
 
-    static func enqueue(_ payload: Payload, at directory: URL) throws {
+    private static func validate(_ payload: Payload) throws {
         guard !payload.data.isEmpty, payload.data.count <= maxBytes, payload.name.utf8.count <= 1024,
               (payload.name as NSString).lastPathComponent == payload.name,
-              supported.contains((payload.name as NSString).pathExtension.lowercased()) else {
+              supported.contains((payload.name as NSString).pathExtension.lowercased()),
+              InstructionLimits.accepts(payload.instructions ?? "") else {
             throw CocoaError(.fileReadCorruptFile)
         }
-        let recipient = try readFile(directory.appendingPathComponent("Recipient"), limit: 32)
+    }
+
+    static func enqueue(_ payload: Payload, at directory: URL) throws {
+        try validate(payload)
+        let directed = payload.instructions != nil
+        let count = directed ? 64 : 32
+        let credentials = try readFile(directory.appendingPathComponent(directed ? "FilingRecipient" : "Recipient"), limit: count)
+        guard credentials.count == count else { throw CocoaError(.fileReadCorruptFile) }
+        let id = UUID()
         let key = Curve25519.KeyAgreement.PrivateKey()
-        let secret = try derive(key, publicKey: recipient)
+        let secret = try derive(key, publicKey: credentials.prefix(32),
+                                authentication: directed ? credentials.suffix(32) : nil, id: id)
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let ciphertext = try AES.GCM.seal(encoder.encode(payload), using: secret)
         guard let bytes = ciphertext.combined else { throw CocoaError(.fileWriteUnknown) }
-        let target = directory.appendingPathComponent(UUID().uuidString).appendingPathExtension("sealed")
-        try (key.publicKey.rawRepresentation + bytes).write(to: target, options: [.atomic, .completeFileProtection])
+        let target = directory.appendingPathComponent(id.uuidString).appendingPathExtension("sealed")
+        let header = directed ? directedHeader : Data()
+        try (header + key.publicKey.rawRepresentation + bytes).write(to: target, options: [.atomic, .completeFileProtection])
     }
 
     static func read(_ url: URL, privateBytes: Data) throws -> Payload {
-        let data = try readFile(url, limit: maxBytes + 4096)
-        guard data.count >= 60 else { throw CocoaError(.fileReadCorruptFile) }
+        // Binary property lists can use two bytes per character for string fields.
+        let file = try readFile(url, limit: maxBytes + 4096 + 2 * InstructionLimits.bytes)
+        let directed = file.starts(with: directedHeader)
+        let data = file.dropFirst(directed ? directedHeader.count : 0)
+        guard data.count >= 60, let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
+        else { throw CocoaError(.fileReadCorruptFile) }
         let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: privateBytes)
-        let secret = try derive(key, publicKey: data.prefix(32))
+        let secret = try derive(key, publicKey: data.prefix(32),
+                                authentication: directed ? authenticator(privateBytes) : nil, id: id)
         let box = try AES.GCM.SealedBox(combined: data.dropFirst(32))
         let payload = try PropertyListDecoder().decode(Payload.self, from: AES.GCM.open(box, using: secret))
-        guard payload.data.count <= maxBytes, payload.name.utf8.count <= 1024,
-              (payload.name as NSString).lastPathComponent == payload.name else { throw CocoaError(.fileReadCorruptFile) }
+        // Legacy handoffs only prove possession of a public key.
+        guard directed || payload.instructions == nil else { throw CocoaError(.fileReadCorruptFile) }
+        try validate(payload)
         return payload
     }
 }

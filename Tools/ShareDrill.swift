@@ -1,5 +1,5 @@
 #if os(macOS)
-// Run with swiftc -swift-version 6 -parse-as-library Transfer/ShareInbox.swift WispShare/ShareController.swift Tools/ShareDrill.swift -o build/share-drill && build/share-drill
+// Run with swiftc -swift-version 6 -parse-as-library Transfer/*.swift WispShare/ShareController.swift Tools/ShareDrill.swift -o build/share-drill && build/share-drill
 import Foundation
 import CryptoKit
 import UniformTypeIdentifiers
@@ -42,20 +42,28 @@ enum ShareDrill {
         }
 
         let batch = ShareBatch(providers)
-        guard try await batch.save(to: directory) == (2, 1) else { throw CocoaError(.fileWriteUnknown) }
+        let general = "Save under Education"
+        let individual = "Name this Fictional Diploma\nAdd to Favorites."
+        let directions = batch.instructions(forAll: general, overrides: [1: individual, 2: "  \n"])
+        guard directions == [general, individual, general],
+              try await batch.save(to: directory, instructions: directions) == (2, 1),
+              batch.remaining == [1] else { throw CocoaError(.fileWriteUnknown) }
         try data[1].write(to: urls[1])
         for _ in 0..<2 {
-            guard try await batch.save(to: directory) == (3, 0) else { throw CocoaError(.fileWriteUnknown) }
+            guard try await batch.save(to: directory, instructions: directions) == (3, 0) else { throw CocoaError(.fileWriteUnknown) }
         }
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         let sealed = files.filter { $0.pathExtension == "sealed" }
         var expected = Dictionary(uniqueKeysWithValues: zip(urls.map(\.lastPathComponent), data))
         for url in sealed {
             let result = try ShareInbox.read(url, privateBytes: key)
-            guard expected.removeValue(forKey: result.name) == result.data else { throw CocoaError(.fileReadCorruptFile) }
+            guard expected.removeValue(forKey: result.name) == result.data,
+                  result.instructions == (result.name == urls[1].lastPathComponent ? individual : general)
+            else { throw CocoaError(.fileReadCorruptFile) }
         }
         guard expected.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
-        print("Verified", ShareInbox.supported.count, "filename variants and", sealed.count, "unique encrypted files after retry")
+        print("Verified", ShareInbox.supported.count, "filename variants and", sealed.count,
+              "unique encrypted files with batch and individual instructions after retry")
     }
 }
 #endif

@@ -14,6 +14,8 @@ struct WispApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Import Documents…") { browser.pickFiles = true }.keyboardShortcut("o").disabled(library.phase != .open)
+                Toggle("Review Imports for Instructions", isOn: $browser.reviewImports)
+                    .disabled(library.phase != .open)
                 Button("New Folder…") { browser.show(.folder(Folder(name: "", parent: browser.folderID))) }
                     .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(library.phase != .open)
                 Button("Scan…") { browser.show(.scan) }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(library.phase != .open)
@@ -46,6 +48,7 @@ struct RootView: View {
     @Environment(Browser.self) var browser
     @Environment(\.scenePhase) private var phase
     @State private var shield = PrivacyShield()
+    @State private var incomingFiles = [URL]()
 
     var body: some View {
         @Bindable var store = library
@@ -53,12 +56,13 @@ struct RootView: View {
             switch library.phase {
             case .checking: ProgressView()
             case .locked, .setup: AccessView().id(library.phase)
-            case .open: Workspace().id(library.session)
+            case .open: Workspace(incomingFiles: $incomingFiles).id(library.session)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.black).background(Color.white.ignoresSafeArea())
         .task {
+            if !library.fixture { browser.reviewImports = UserDefaults.standard.bool(forKey: "reviewImports") }
             await library.start()
             shield.observe(library)
             while !Task.isCancelled {
@@ -68,9 +72,13 @@ struct RootView: View {
         }
         .onOpenURL { url in
             guard url.isFileURL else { return }
-            Task { await library.importFiles([url]) }
+            incomingFiles.append(url)
         }
-        .onChange(of: library.phase) { _, current in
+        .onChange(of: browser.reviewImports) { _, review in
+            if !library.fixture { UserDefaults.standard.set(review, forKey: "reviewImports") }
+        }
+        .onChange(of: library.phase) { previous, current in
+            if previous == .open { incomingFiles = [] }
             if current != .open { browser.reset() }
         }
         .onChange(of: phase) { _, newValue in

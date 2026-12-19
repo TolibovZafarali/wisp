@@ -12,22 +12,42 @@ typealias BaseController = NSViewController
 // Keep the original provider order for this request. A retry must leave already
 // sealed copies alone, even if the main app has since consumed them.
 @MainActor final class ShareBatch {
-    private var pending: [NSItemProvider]
+    private var pending: [(index: Int, provider: NSItemProvider)]
     private var queued = 0
     private var saving = false
+    let filenames: [String]
+    var remaining: [Int] { pending.map(\.index) }
 
-    init(_ providers: [NSItemProvider]) { pending = providers }
+    init(_ providers: [NSItemProvider]) {
+        let items = providers.count <= 25 ? providers : []
+        pending = items.enumerated().map { ($0.offset, $0.element) }
+        filenames = items.map { provider in
+            guard let name = try? Self.representation(for: provider).filename else { return "Unsupported file" }
+            return name.replacingOccurrences(of: #"[\p{C}]"#, with: " ", options: .regularExpression)
+        }
+    }
 
-    func save(to directory: URL) async throws -> (queued: Int, remaining: Int) {
-        guard !saving, (1...25).contains(pending.count + queued) else { throw CocoaError(.fileReadUnknown) }
+    func instructions(forAll text: String, overrides: [Int: String]) -> [String] {
+        let defaults = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return filenames.indices.map { index in
+            let local = overrides[index]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return local.isEmpty ? defaults : local
+        }
+    }
+
+    func save(to directory: URL, instructions: [String] = []) async throws -> (queued: Int, remaining: Int) {
+        guard !saving, (1...25).contains(pending.count + queued),
+              instructions.isEmpty || instructions.count == filenames.count,
+              instructions.allSatisfy(InstructionLimits.accepts) else { throw CocoaError(.fileReadUnknown) }
         saving = true
         defer { saving = false }
-        var failed = [NSItemProvider]()
-        for provider in pending {
+        var failed = [(index: Int, provider: NSItemProvider)]()
+        for item in pending {
             do {
-                try await Self.enqueue(provider, at: directory)
+                let text = instructions.isEmpty ? "" : instructions[item.index]
+                try await Self.enqueue(item.provider, at: directory, instructions: text.isEmpty ? nil : text)
                 queued += 1
-            } catch { failed.append(provider) }
+            } catch { failed.append(item) }
         }
         pending = failed
         return (queued, pending.count)
@@ -49,14 +69,14 @@ typealias BaseController = NSViewController
         throw CocoaError(.fileReadUnsupportedScheme)
     }
 
-    private static func enqueue(_ provider: NSItemProvider, at directory: URL) async throws {
+    private static func enqueue(_ provider: NSItemProvider, at directory: URL, instructions: String?) async throws {
         let (type, filename) = try representation(for: provider)
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type) { source, _ in
                 do {
                     guard let source else { throw CocoaError(.fileReadUnknown) }
                     let data = try ShareInbox.readFile(source)
-                    try ShareInbox.enqueue(.init(name: filename, data: data), at: directory)
+                    try ShareInbox.enqueue(.init(name: filename, data: data, instructions: instructions), at: directory)
                     continuation.resume()
                 } catch { continuation.resume(throwing: error) }
             }
@@ -65,18 +85,13 @@ typealias BaseController = NSViewController
 }
 
 final class ShareController: BaseController {
-    private var batch: ShareBatch?
-
     override func viewDidLoad() {
         super.viewDidLoad()
-        let screen = InboxView { [weak self] in
+        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+        let batch = ShareBatch(items.flatMap { $0.attachments ?? [] })
+        preferredContentSize = CGSize(width: 440, height: batch.filenames.count > 1 ? 470 : 335)
+        let screen = InboxView(batch: batch) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
-        } save: { [weak self] in
-            guard let self, let url = ShareInbox.directory,
-                  let items = self.extensionContext?.inputItems as? [NSExtensionItem] else { throw CocoaError(.fileNoSuchFile) }
-            let batch = self.batch ?? ShareBatch(items.flatMap { $0.attachments ?? [] })
-            self.batch = batch
-            return try await batch.save(to: url)
         }
         #if os(iOS)
         let host = UIHostingController(rootView: screen)
@@ -100,44 +115,120 @@ final class ShareController: BaseController {
         #if os(iOS)
         view = UIView()
         #else
-        view = NSView(frame: CGRect(x: 0, y: 0, width: 420, height: 260))
+        view = NSView(frame: CGRect(x: 0, y: 0, width: 440, height: 335))
         #endif
     }
 }
 
 private struct InboxView: View {
+    let batch: ShareBatch
     let finish: () -> Void
-    let save: () async throws -> (queued: Int, remaining: Int)
     @State private var busy = false
     @State private var queued = 0
     @State private var issue: String?
+    @State private var instructions = ""
+    @State private var overrides: [Int: String] = [:]
+    @State private var expanded = Set<Int>()
+
+    private var canSave: Bool {
+        !batch.filenames.isEmpty && InstructionField.isValid(instructions)
+            && overrides.values.allSatisfy(InstructionLimits.accepts)
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Wisp").font(.largeTitle.bold())
-            Text(issue ?? "Save an encrypted copy. Unlock Wisp to finish importing.")
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Wisp").font(.title.bold())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if batch.filenames.isEmpty {
+                        Text("Share up to 25 supported files at a time.")
+                    } else {
+                        Text(issue ?? "Save an encrypted copy. Unlock Wisp to finish importing.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        if batch.filenames.count > 1 {
+                            Text("All files").font(.headline)
+                        }
+                        InstructionField(text: $instructions, identifier: "share.instructions")
+                        Text("Wisp processes instructions on device and keeps them encrypted while waiting.")
+                            .font(.footnote).foregroundStyle(Color(white: 0.31))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if batch.filenames.count > 1 { individualFields }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }.scrollDismissesKeyboard(.interactively)
             HStack {
                 Button(queued == 0 ? "Cancel" : "Done", action: finish)
                 Spacer()
-                Button(busy ? "Saving…" : (issue == nil ? "Save to Wisp" : "Retry failed files")) {
-                    guard !busy else { return }
-                    busy = true
-                    Task {
-                        defer { busy = false }
-                        do {
-                            let result = try await save()
-                            queued = result.queued
-                            if result.remaining == 0 { finish(); return }
-                            issue = "Queued \(queued). Failed \(result.remaining). Unlock Wisp first. Use Import in Wisp for supported files above 24 MB."
-                        } catch {
-                            issue = "Open and unlock Wisp first. Share up to 25 supported files at a time."
-                        }
-                    }
+                Button(action: save) {
+                    Text(busy ? "Saving…" : (issue == nil ? "Save to Wisp" : "Retry failed files"))
+                        .fontWeight(.semibold).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(minHeight: 44)
+                        .background(.black, in: RoundedRectangle(cornerRadius: 7))
                 }
-                .fontWeight(.bold)
+                .disabled(!canSave)
+                .opacity(canSave ? 1 : 0.45)
             }
-            .disabled(busy)
         }
-        .buttonStyle(.plain).padding(24).foregroundStyle(.black)
+        .disabled(busy)
+        .buttonStyle(.plain).padding(22).foregroundStyle(.black).tint(.black)
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white).preferredColorScheme(.light)
+    }
+
+    @ViewBuilder private var individualFields: some View {
+        Text("Individual instructions replace the ones above for that file.")
+            .font(.footnote).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(batch.remaining, id: \.self) { index in
+                Button {
+                    if !expanded.insert(index).inserted { expanded.remove(index) }
+                } label: {
+                    HStack {
+                        Text("\(index + 1). \(batch.filenames[index])")
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        if let text = overrides[index], !InstructionField.isValid(text) {
+                            Text("Too long").font(.footnote.weight(.medium))
+                        } else if !(overrides[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Text("Custom").font(.footnote.weight(.medium))
+                        }
+                        Image(systemName: expanded.contains(index) ? "chevron.up" : "chevron.down")
+                            .font(.footnote)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                if expanded.contains(index) {
+                    InstructionField(text: Binding(get: { overrides[index] ?? "" }, set: { overrides[index] = $0 }),
+                                     identifier: "share.instructions.\(index)")
+                        .padding(.bottom, 12)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        guard canSave, !busy else { return }
+        guard let directory = ShareInbox.directory else {
+            issue = "Open and unlock Wisp first, then try again."
+            return
+        }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let resolved = batch.instructions(forAll: instructions, overrides: overrides)
+                let result = try await batch.save(to: directory, instructions: resolved)
+                queued = result.queued
+                overrides = overrides.filter { batch.remaining.contains($0.key) }
+                if result.remaining == 0 {
+                    instructions = ""
+                    finish()
+                    return
+                }
+                issue = "Queued \(queued). Failed \(result.remaining). Unlock Wisp first. Use Import in Wisp for supported files above 24 MB."
+            } catch {
+                issue = "Open and unlock Wisp first. Share up to 25 supported files at a time."
+            }
+        }
     }
 }
