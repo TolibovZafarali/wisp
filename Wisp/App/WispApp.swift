@@ -55,7 +55,9 @@ struct RootView: View {
         Group {
             switch library.phase {
             case .checking: ProgressView()
-            case .locked, .setup: AccessView().id(library.phase)
+            case .locked, .setup:
+                AccessView(requiresPIN: library.phase == .locked && library.vault.requiresPIN)
+                    .id(library.phase)
             case .open: Workspace(incomingFiles: $incomingFiles).id(library.session)
             }
         }

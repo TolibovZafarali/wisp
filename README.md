@@ -13,8 +13,10 @@ A private document library for iPhone and Mac. Wisp uses a SwiftUI interface, a 
 
 ## First use
 
-- On the first device, choose **Create vault**. Record the generated recovery key offline, enter it again, then approve device authentication. The recovery key is shown once. The on-device model is optional. Review the [recovery instructions](docs/Recovery.md) before storing anything important.
-- If you already have an encrypted backup or a synced vault, start with **Restore encrypted backup** or **Join existing iCloud vault** on the empty destination. Creating another independent vault first prevents a destructive restore.
+- For a new vault, choose **Next** on the welcome screen. Select **Use biometrics when available** and **Organize with the on-device model**, then choose **Next**. Both start unchecked and can be changed later in Settings. iCloud sync is optional where available.
+- Save the recovery key and choose **I’ve saved my key**. Wisp can’t show it again after setup. Enter a four-digit Wisp PIN, choose **Next**, confirm the PIN, then choose **Create vault** and authenticate with your device.
+- For an existing vault, choose **Restore encrypted backup** or **Join existing iCloud vault** on the welcome screen. Both skip the new vault options and require the matching recovery key, a new local PIN and device authentication.
+- To unlock Wisp, use your PIN and device authentication. Older installations without a PIN still open with device authentication. Review the [recovery instructions](docs/Recovery.md) before storing anything important.
 - Choose **Import files**, **Choose photos** or **Scan**. On Mac you can also drop files into the browser. Wisp encrypts originals before processing. It files high-confidence matches and places uncertain results in **Needs Review**. Import from within a folder to keep that location.
 - To [add filing instructions](docs/Organization.md), use **… → Import instructions** on iPhone or **Review imports** on Mac before choosing files, photos or drops. Scans already show the optional field. A separate instruction on an individual file replaces the batch request for that file. Leaving review off keeps file imports immediate.
 - Open a document for its preview. The top menu includes version history, recognized text, reprocessing and original export. The reader’s lower toolbar contains page editing, printing and **Export or split**. Review any redacted copy before sharing it.

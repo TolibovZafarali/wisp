@@ -111,7 +111,7 @@ final class Library {
         case create(String, Preferences), unlock, recover(String), restore(URL, String), join(String)
     }
 
-    func access(_ mode: Access) async {
+    func access(_ mode: Access, pin: String? = nil) async {
         guard !busy, phase != .open else { return }
         busy = true
         notice = nil
@@ -124,17 +124,16 @@ final class Library {
             switch mode {
             case .create(let key, let settings):
                 loaded = LibraryState(preferences: settings)
-                try await vault.create(initial: loaded, recoveryKey: key, biometrics: settings.biometrics)
-            case .unlock: loaded = try await vault.unlock(biometrics: storedBiometrics)
-            case .recover(let key): loaded = try await vault.recover(key: key, biometrics: storedBiometrics)
+                try await vault.create(initial: loaded, recoveryKey: key, biometrics: settings.biometrics, pin: pin)
+            case .unlock: loaded = try await vault.unlock(biometrics: storedBiometrics, pin: pin)
+            case .recover(let key): loaded = try await vault.recover(key: key, biometrics: storedBiometrics, pin: pin)
             case .restore(let file, let key):
                 let scoped = file.startAccessingSecurityScopedResource()
                 defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-                loaded = try await vault.restore(from: file, key: key)
+                loaded = try await vault.restore(from: file, key: key, pin: pin)
             case .join(let key):
                 guard cloudAvailable else { throw LibraryError.unavailable }
-                loaded = try await vault.joinCloud(key: key)
-
+                loaded = try await vault.joinCloud(key: key, pin: pin)
             }
             if !fixture {
                 switch mode {

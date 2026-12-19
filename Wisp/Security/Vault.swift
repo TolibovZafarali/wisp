@@ -7,6 +7,10 @@ import LocalAuthentication
 actor Vault<State: VaultState> {
     nonisolated let files: VaultFiles
     nonisolated var exists: Bool { files.exists }
+    // A display hint only. Unlock always checks the authenticated binding.
+    nonisolated var requiresPIN: Bool {
+        exists && (try? VaultFiles.length(files.binding)) != UInt64(VaultBinding.legacySize)
+    }
     let isFixture: Bool
     var session = UUID()
     var secrets: VaultSecrets?
@@ -25,7 +29,7 @@ actor Vault<State: VaultState> {
     }
 
     #if DEBUG
-    private var fixtureKey: SymmetricKey?
+    private var fixtureKey: (slot: UUID, master: SymmetricKey)?
 
     /// Test authentication lives only in memory. Production paths and a real keychain are never used.
     init(testDirectory: URL) {
@@ -99,52 +103,50 @@ actor Vault<State: VaultState> {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    private func bind(_ keys: VaultSecrets, at destination: VaultFiles, using auth: LAContext) throws -> UUID? {
+    private func bind(_ keys: VaultSecrets, at destination: VaultFiles, using auth: LAContext,
+                      pin: String?, replacing: Bool = false) throws -> UUID? {
+        // Only isolated test fixtures create legacy bindings. Existing ones remain readable.
+        guard pin != nil || isFixture else { throw VaultError.pinRequired }
+        var previous: VaultBinding?
+        if replacing {
+            previous = try? VaultBinding.load(from: destination.binding, using: { _ in keys }).binding
+            // Only an authenticated legacy binding may be recovered without enrolling a PIN.
+            guard pin != nil || previous?.requiresPIN == false else { throw VaultError.pinRequired }
+        }
+        let binding = try VaultBinding(keys: keys, pin: pin)
         #if DEBUG
         if isFixture {
-            fixtureKey = keys.master
+            try binding.save(to: destination.binding, keys: keys)
+            fixtureKey = (binding.slot, keys.master)
             return nil
         }
         #endif
-        let old = try? VaultFiles.read(destination.binding, limit: 68)
-        let slot = UUID()
-        let name = Data(slot.uuidString.utf8)
-        let key = keys.derive("binding")
-        let authenticator = Data(HMAC<SHA256>.authenticationCode(for: name, using: key))
-        try VaultAccess.install(keys.master, slot: slot, context: auth)
+        try VaultAccess.install(keys.master, slot: binding.slot, context: auth)
         do {
-            try VaultFiles.write(name + authenticator, to: destination.binding, replacing: true)
+            try binding.save(to: destination.binding, keys: keys)
         } catch {
-            VaultAccess.remove(slot)
+            VaultAccess.remove(binding.slot)
             throw error
         }
-        if let old, old.count == 68,
-           let previous = UUID(uuidString: String(decoding: old.prefix(36), as: UTF8.self)),
-           HMAC<SHA256>.isValidAuthenticationCode(old.suffix(32), authenticating: old.prefix(36), using: key) {
-            VaultAccess.remove(previous)
-        }
-        return slot
+        if let previous { VaultAccess.remove(previous.slot) }
+        return binding.slot
     }
 
-    private func deviceKey(_ auth: LAContext, header: VaultHeader) throws -> VaultSecrets {
-        #if DEBUG
-        if isFixture {
-            guard let fixtureKey else { throw VaultError.keyUnavailable }
-            return VaultSecrets(header: header, master: fixtureKey)
+    private func deviceKey(_ auth: LAContext, header: VaultHeader, pin: String?) throws -> VaultSecrets {
+        let (binding, keys) = try VaultBinding.load(from: files.binding) { slot in
+            #if DEBUG
+            if isFixture {
+                guard let fixtureKey, slot == fixtureKey.slot else { throw VaultError.keyUnavailable }
+                return VaultSecrets(header: header, master: fixtureKey.master)
+            }
+            #endif
+            return VaultSecrets(header: header, master: try VaultAccess.read(slot, context: auth))
         }
-        #endif
-        guard let binding = try? VaultFiles.read(files.binding, limit: 68), binding.count == 68,
-              let slot = UUID(uuidString: String(decoding: binding.prefix(36), as: UTF8.self)) else {
-            throw VaultError.keyUnavailable
-        }
-        let keys = VaultSecrets(header: header, master: try VaultAccess.read(slot, context: auth))
-        guard HMAC<SHA256>.isValidAuthenticationCode(
-            binding.suffix(32), authenticating: binding.prefix(36), using: keys.derive("binding")
-        ) else { throw VaultError.damaged }
+        try binding.check(pin, keys: keys, at: files.binding)
         return keys
     }
 
-    func create(initial: State, recoveryKey: String, biometrics: Bool = true) async throws {
+    func create(initial: State, recoveryKey: String, biometrics: Bool = true, pin: String? = nil) async throws {
         guard !exists else { throw VaultError.alreadyExists }
         let auth = try await authenticate(biometrics: biometrics)
         defer { endAuthentication(auth) }
@@ -154,15 +156,15 @@ actor Vault<State: VaultState> {
             let staged = try files.staging()
             defer { try? FileManager.default.removeItem(at: staged.directory) }
             try VaultFiles.write(keys.encode(catalog), to: staged.catalog)
-            try install(staged, keys: keys, catalog: catalog, auth: auth)
+            try install(staged, keys: keys, catalog: catalog, auth: auth, pin: pin)
         } catch { throw VaultError.safe(error) }
     }
 
     private func install(_ staged: VaultFiles, keys: VaultSecrets, catalog: VaultCatalog<State>,
-                         auth: LAContext) throws {
+                         auth: LAContext, pin: String?) throws {
         guard !exists else { throw VaultError.alreadyExists }
         let fileLock = try acquire(staged)
-        let slot = try bind(keys, at: staged, using: auth)
+        let slot = try bind(keys, at: staged, using: auth, pin: pin)
         do {
             try Task.checkCancellation()
             try VaultFiles.publish(staged.directory, at: files.directory)
@@ -175,13 +177,13 @@ actor Vault<State: VaultState> {
         current = catalog
     }
 
-    func unlock(biometrics: Bool = true) async throws -> State {
+    func unlock(biometrics: Bool = true, pin: String? = nil) async throws -> State {
         let auth = try await authenticate(biometrics: biometrics)
         defer { endAuthentication(auth) }
         do {
             let fileLock = try acquire(files)
             let envelope = try VaultEnvelope.load(files)
-            let keys = try deviceKey(auth, header: envelope.header)
+            let keys = try deviceKey(auth, header: envelope.header, pin: pin)
             let catalog = try openCatalog(envelope, keys: keys)
             lease = fileLock
             secrets = keys
@@ -190,7 +192,7 @@ actor Vault<State: VaultState> {
         } catch { throw VaultError.safe(error) }
     }
 
-    func recover(key: String, biometrics: Bool = true) async throws -> State {
+    func recover(key: String, biometrics: Bool = true, pin: String? = nil) async throws -> State {
         let auth = try await authenticate(biometrics: biometrics)
         defer { endAuthentication(auth) }
         do {
@@ -198,7 +200,7 @@ actor Vault<State: VaultState> {
             let envelope = try VaultEnvelope.load(files)
             let keys = try VaultSecrets.recover(envelope.header, key: key)
             let catalog = try openCatalog(envelope, keys: keys)
-            _ = try bind(keys, at: files, using: auth)
+            _ = try bind(keys, at: files, using: auth, pin: pin, replacing: true)
             lease = fileLock
             secrets = keys
             current = catalog
@@ -348,7 +350,7 @@ actor Vault<State: VaultState> {
         } catch { throw VaultError.safe(error) }
     }
 
-    func restore(from url: URL, key: String) async throws -> State {
+    func restore(from url: URL, key: String, pin: String? = nil) async throws -> State {
         guard !exists else { throw VaultError.alreadyExists }
         let auth = try await authenticate()
         defer { endAuthentication(auth) }
@@ -359,16 +361,16 @@ actor Vault<State: VaultState> {
                 at: url, recoveryKey: key, staging: staged
             )
             try VaultFiles.write(Data(), to: staged.restoreMarker)
-            try install(staged, keys: keys, catalog: catalog, auth: auth)
+            try install(staged, keys: keys, catalog: catalog, auth: auth, pin: pin)
             return catalog.state
         } catch { throw VaultError.safe(error) }
     }
 
-    func joinCloud(key: String) async throws -> State {
-        try await joinCloud(key: key, using: cloudTransport())
+    func joinCloud(key: String, pin: String? = nil) async throws -> State {
+        try await joinCloud(key: key, using: cloudTransport(), pin: pin)
     }
 
-    func joinCloud(key: String, using client: any VaultTransport) async throws -> State {
+    func joinCloud(key: String, using client: any VaultTransport, pin: String? = nil) async throws -> State {
         guard !exists else { throw VaultError.alreadyExists }
         let auth = try await authenticate()
         defer { endAuthentication(auth) }
@@ -378,7 +380,7 @@ actor Vault<State: VaultState> {
             defer { try? FileManager.default.removeItem(at: staged.directory) }
             let (keys, catalog) = try await downloadVault(from: client, key: key, into: staged, session: token)
             try checkSession(token)
-            try install(staged, keys: keys, catalog: catalog, auth: auth)
+            try install(staged, keys: keys, catalog: catalog, auth: auth, pin: pin)
             return catalog.state
         } catch { throw VaultError.safe(error) }
     }

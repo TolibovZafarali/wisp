@@ -135,6 +135,131 @@ private actor TestTransport: VaultTransport {
     }
 }
 
+struct VaultPINTests {
+    @Test func validatesFourASCIIDigitsAndKeepsLeadingZeros() async throws {
+        let fixture = TemporaryVault()
+        defer { fixture.cleanup() }
+        let vault = fixture.instance()
+        let state = FictionalLibrary()
+        for invalid in ["", "123", "12345", "12a4", "１２３４", "123 "] {
+            await #expect(throws: VaultError.pinRequired) {
+                try await vault.create(initial: state, recoveryKey: fixture.key, pin: invalid)
+            }
+            #expect(!vault.exists)
+        }
+        try await vault.create(initial: state, recoveryKey: fixture.key, pin: "0042")
+        await vault.lock()
+        #expect(vault.requiresPIN)
+        await #expect(throws: VaultError.pinRequired) { try await vault.unlock() }
+        await #expect(throws: VaultError.pinRequired) { try await vault.unlock(pin: "42") }
+        await #expect(throws: VaultError.incorrectPIN) { try await vault.unlock(pin: "4200") }
+        await #expect(throws: VaultError.locked) { try await vault.unlocked() }
+        #expect(try await vault.unlock(biometrics: false, pin: "0042") == state)
+        await vault.lock()
+        let replacement = fixture.instance()
+        #expect(replacement.requiresPIN)
+        await #expect(throws: VaultError.keyUnavailable) { try await replacement.unlock(pin: "0042") }
+        await #expect(throws: VaultError.pinRequired) { try await replacement.recover(key: fixture.key) }
+        #expect(try await replacement.recover(key: fixture.key, pin: "9753") == state)
+        await replacement.lock()
+        await #expect(throws: VaultError.incorrectPIN) { try await replacement.unlock(pin: "0042") }
+        #expect(try await replacement.unlock(pin: "9753") == state)
+    }
+
+    @Test func cooldownSurvivesBindingReloadAndResetsAfterSuccess() async throws {
+        let fixture = TemporaryVault()
+        defer { fixture.cleanup() }
+        let vault = fixture.instance()
+        try await vault.create(initial: FictionalLibrary(), recoveryKey: fixture.key, pin: "0028")
+        let (keys, _) = try await vault.unlocked()
+        let url = vault.files.binding
+        let initial = try Data(contentsOf: url)
+        await vault.lock()
+        for _ in 0..<4 {
+            await #expect(throws: VaultError.incorrectPIN) { try await vault.unlock(pin: "0000") }
+        }
+        await #expect(throws: VaultError.pinCooldown(30)) { try await vault.unlock(pin: "0000") }
+        await vault.lock()
+        do {
+            _ = try await vault.unlock(pin: "0028")
+            Issue.record("A correct PIN must still wait for the cooldown.")
+        } catch VaultError.pinCooldown(let seconds) {
+            #expect((1...30).contains(seconds))
+        }
+        // Read the stored counters again and advance only the test clock.
+        func check(_ pin: String, at date: Date) throws {
+            let binding = try VaultBinding.load(from: url) { _ in keys }.binding
+            try binding.check(pin, keys: keys, at: url, now: date)
+        }
+        let later = Date.now.addingTimeInterval(60)
+        #expect(throws: VaultError.pinCooldown(60)) { try check("0000", at: later) }
+        #expect(throws: VaultError.pinCooldown(1)) { try check("0028", at: later.addingTimeInterval(59)) }
+        try check("0028", at: later.addingTimeInterval(60))
+        #expect(try Data(contentsOf: url) == initial)
+        #expect(try await vault.unlock(pin: "0028") == FictionalLibrary())
+    }
+
+    @Test func authenticatedBindingRejectsDowngradeAndAllowsRecoveryDuringCooldown() async throws {
+        let fixture = TemporaryVault()
+        defer { fixture.cleanup() }
+        let vault = fixture.instance()
+        try await vault.create(initial: FictionalLibrary(), recoveryKey: fixture.key, pin: "3742")
+        await vault.lock()
+        for _ in 0..<4 {
+            await #expect(throws: VaultError.incorrectPIN) { try await vault.unlock(pin: "1111") }
+        }
+        await #expect(throws: VaultError.pinCooldown(30)) { try await vault.unlock(pin: "1111") }
+        let url = vault.files.binding
+        let locked = try Data(contentsOf: url)
+        var altered = locked
+        altered[altered.count - 33] ^= 1
+        try altered.write(to: url)
+        await #expect(throws: VaultError.damaged) { try await vault.unlock(pin: "3742") }
+        try locked.prefix(68).write(to: url)
+        await #expect(throws: VaultError.damaged) { try await vault.unlock() }
+        await #expect(throws: VaultError.pinRequired) { try await vault.recover(key: fixture.key) }
+        try locked.write(to: url)
+        await #expect(throws: VaultError.recoveryKey) {
+            try await vault.recover(key: TestVault.newRecoveryKey(), pin: "9001")
+        }
+        #expect(try Data(contentsOf: url) == locked)
+        _ = try await vault.recover(key: fixture.key, pin: "9001")
+        await vault.lock()
+        #expect(try await vault.unlock(pin: "9001") == FictionalLibrary())
+    }
+
+    @Test func pinIsLocalToEachInstallationAndLegacyBindingsStillOpen() async throws {
+        let fixture = TemporaryVault()
+        defer { fixture.cleanup() }
+        let source = fixture.instance()
+        try await source.create(initial: FictionalLibrary(), recoveryKey: fixture.key)
+        #expect(!source.requiresPIN)
+        #expect(try VaultFiles.length(source.files.binding) == 68)
+        await source.lock()
+        _ = try await source.unlock()
+        await source.lock()
+        _ = try await source.recover(key: fixture.key, pin: "5554")
+        #expect(source.requiresPIN)
+        let local = try Data(contentsOf: source.files.binding)
+        let backup = fixture.root.appendingPathComponent("sample.wisp")
+        try await source.backup(to: backup)
+        #expect(try Data(contentsOf: backup).range(of: local) == nil)
+        let service = TestTransport()
+        _ = try await source.synchronize(using: service, merge: FictionalLibrary.merge)
+        #expect(await !service.includes(local))
+        let copy = fixture.instance("copy")
+        _ = try await copy.restore(from: backup, key: fixture.key, pin: "0312")
+        let peer = fixture.instance("peer")
+        _ = try await peer.joinCloud(key: fixture.key, using: service, pin: "8877")
+        for (vault, pin) in [(copy, "0312"), (peer, "8877")] {
+            #expect(vault.requiresPIN)
+            await vault.lock()
+            await #expect(throws: VaultError.incorrectPIN) { try await vault.unlock(pin: "5554") }
+            #expect(try await vault.unlock(pin: pin) == FictionalLibrary())
+        }
+    }
+}
+
 struct VaultTests {
     @Test
     func largeMetadataIsLosslesslyBoundedAndPortable() async throws {

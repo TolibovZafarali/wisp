@@ -1,6 +1,17 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+import UniformTypeIdentifiers
+
+@MainActor enum PrivateClipboard {
+    @discardableResult static func copy(_ text: String) -> Bool {
+        let board = UIPasteboard.general
+        let previous = board.changeCount
+        board.setItems([[UTType.plainText.identifier: text]],
+                       options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+        return board.changeCount != previous
+    }
+}
 
 private final class ActivityObserver: UIGestureRecognizer {
     weak var library: Library?
@@ -55,16 +66,20 @@ import AppKit
     private static var ownedChange: Int?
     private static var expiry: Task<Void, Never>?
 
-    static func copy(_ text: String) {
+    @discardableResult static func copy(_ text: String) -> Bool {
         let board = NSPasteboard.general
+        let item = NSPasteboardItem()
+        item.setData(Data(), forType: .init("org.nspasteboard.ConcealedType"))
+        guard item.setString(text, forType: .string) else { return false }
         expiry?.cancel()
         board.prepareForNewContents(with: .currentHostOnly)
-        guard board.setString(text, forType: .string) else { ownedChange = nil; return }
+        guard board.writeObjects([item]) else { ownedChange = nil; return false }
         ownedChange = board.changeCount
         expiry = Task {
             do { try await Task.sleep(for: .seconds(120)) } catch { return }
             clearIfOwned()
         }
+        return true
     }
 
     static func clearIfOwned() {

@@ -270,11 +270,7 @@ private struct TextPanel: View {
                 Text(page).textSelection(.enabled)
                 if !page.isEmpty {
                     Button("Copy text") {
-                        #if os(iOS)
-                        UIPasteboard.general.setItems([[UTType.plainText.identifier: page]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
-                        #else
                         PrivateClipboard.copy(page)
-                        #endif
                     }.buttonStyle(MediaButtonStyle())
                 }
             }

@@ -3,6 +3,7 @@ import Darwin
 
 enum VaultError: LocalizedError, Equatable {
     case authentication, keychain, keyUnavailable, recoveryKey, locked, alreadyExists
+    case pinRequired, incorrectPIN, pinCooldown(Int)
     case damaged, unsupported, noSpace, fileExists, storage, changed, cloudDisabled
     case cloudUnavailable, cloudEmpty, cloudDifferent, cloudAccount, cloudFull
 
@@ -12,6 +13,9 @@ enum VaultError: LocalizedError, Equatable {
         case .keychain: "Could not secure the vault key. Check your device passcode and app signing."
         case .keyUnavailable: "This device no longer has the vault key. Use your recovery key."
         case .recoveryKey: "Check the recovery key and the selected vault or backup."
+        case .pinRequired: "Enter a four-digit Wisp PIN."
+        case .incorrectPIN: "Incorrect PIN. Try again."
+        case .pinCooldown(let seconds): "Too many incorrect PINs. Try again in \(seconds) \(seconds == 1 ? "second" : "seconds") or use your recovery key."
         case .locked: "Unlock Wisp to continue."
         case .alreadyExists: "This device already has a vault. Restore on a new installation to keep both libraries safe."
         case .damaged: "The vault or backup is incomplete or failed an integrity check. Keep the original and check a separate backup."
