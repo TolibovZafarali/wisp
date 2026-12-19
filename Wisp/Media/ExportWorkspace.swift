@@ -98,22 +98,27 @@ struct ExportWorkspace: View {
                 .padding(.horizontal, WispStyle.Space.page)
                 .padding(.top, 4).padding(.bottom, 24)
                 .disabled(task != nil)
+                .wispAnimation(.change, value: export.format)
+                .wispAnimation(.change, value: export.quality)
             }
             .scrollDismissesKeyboard(.interactively)
             Divider()
-            if let task {
-                HStack {
-                    ProgressView("Preparing copy")
-                    Spacer()
-                    Button("Cancel") { task.cancel() }.buttonStyle(WispButtonStyle())
-                }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding()
-            } else {
-                Button(action: prepare) { Text("Review copy").frame(maxWidth: .infinity) }
-                    .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .disabled(pageCount == 0 || (requiresRedaction && maskCount == 0))
-                    .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
+            ZStack {
+                if let task {
+                    HStack {
+                        ProgressView("Preparing copy")
+                        Spacer()
+                        Button("Cancel") { task.cancel() }.buttonStyle(WispButtonStyle())
+                    }.padding()
+                } else {
+                    Button(action: prepare) { Text("Review copy").frame(maxWidth: .infinity) }
+                        .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+                        .disabled(pageCount == 0 || (requiresRedaction && maskCount == 0))
+                        .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
+                }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .wispAnimation(.feedback, value: task != nil)
         }
     }
 
@@ -246,7 +251,7 @@ private struct RedactionEditor: View {
                 }.disabled(zoom == 1)
                 MediaIcon("Zoom in", "plus.magnifyingglass") { zoom += 1; pan = true }.disabled(zoom >= 5)
                 Button(pan ? "Draw" : "Pan") { pan.toggle() }
-                    .buttonStyle(.plain).font(.subheadline.weight(.semibold))
+                    .buttonStyle(.wispPress).font(.subheadline.weight(.semibold))
                     .frame(minWidth: 52, minHeight: 44).disabled(zoom == 1)
             }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, 8).padding(.bottom, 6)
             RedactionPage(data: data, password: password, page: current, zoom: zoom, pan: pan, regions: $regions)

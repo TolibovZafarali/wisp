@@ -146,6 +146,8 @@ private struct InboxView: View {
                         Text(issue ?? "Save an encrypted copy. Unlock Wisp to finish importing.")
                             .foregroundStyle(issue == nil ? Color.black : .red)
                             .fixedSize(horizontal: false, vertical: true)
+                            .contentTransition(.opacity)
+                            .wispAnimation(.feedback, value: issue)
                         if batch.filenames.count > 1 {
                             Text("All files").font(.headline)
                         }
@@ -164,6 +166,8 @@ private struct InboxView: View {
                 Button(action: save) {
                     Text(busy ? "Saving…" : (issue == nil ? "Save to Wisp" : "Retry failed files"))
                         .frame(maxWidth: .infinity)
+                        .contentTransition(.opacity)
+                        .wispAnimation(.feedback, value: busy)
                 }
                 .buttonStyle(WispButtonStyle(primary: true))
                 .disabled(!canSave)
@@ -179,29 +183,18 @@ private struct InboxView: View {
             .font(.footnote).fixedSize(horizontal: false, vertical: true)
         VStack(alignment: .leading, spacing: 8) {
             ForEach(batch.remaining, id: \.self) { index in
-                Button {
+                InstructionDisclosure(expanded: expanded.contains(index), instructions: overrides[index] ?? "") {
                     if !expanded.insert(index).inserted { expanded.remove(index) }
-                } label: {
-                    HStack {
-                        Text("\(index + 1). \(batch.filenames[index])")
-                            .font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        if let text = overrides[index], !InstructionField.isValid(text) {
-                            Text("Too long").font(.footnote.weight(.medium)).foregroundStyle(.red)
-                        } else if !(overrides[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text("Custom").font(.footnote.weight(.medium))
-                        }
-                        Image(systemName: expanded.contains(index) ? "chevron.up" : "chevron.down")
-                            .font(.footnote.bold()).foregroundStyle(WispStyle.secondary)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
-                    .wispSurface()
+                } title: {
+                    Text("\(index + 1). \(batch.filenames[index])")
+                        .font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        .padding(.leading, 4)
                 }
                 if expanded.contains(index) {
                     InstructionField(text: Binding(get: { overrides[index] ?? "" }, set: { overrides[index] = $0 }),
                                      identifier: "share.instructions.\(index)")
                         .padding(.bottom, 12)
+                        .transition(.identity)
                 }
             }
         }

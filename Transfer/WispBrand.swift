@@ -36,10 +36,10 @@ private struct WispFieldStyle: ViewModifier {
             .frame(minHeight: 48)
             .background(WispStyle.surface, in: WispStyle.rectangle)
             .overlay {
-                if focused {
-                    WispStyle.rectangle.strokeBorder(WispStyle.ink, lineWidth: WispStyle.outline)
-                        .allowsHitTesting(false)
-                }
+                WispStyle.rectangle.strokeBorder(WispStyle.ink, lineWidth: WispStyle.outline)
+                    .opacity(focused ? 1 : 0)
+                    .wispAnimation(.feedback, value: focused)
+                    .allowsHitTesting(false)
             }
             .contentShape(WispStyle.rectangle)
             .onTapGesture { focused = true }

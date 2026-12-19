@@ -143,6 +143,7 @@ struct Workspace: View {
 struct DesktopSidebar: View {
     @Environment(Library.self) var library
     @Environment(Browser.self) var browser
+    @Namespace private var activeRow
 
     var body: some View {
         @Bindable var nav = browser
@@ -182,6 +183,8 @@ struct DesktopSidebar: View {
                         }
                     }
                 }
+                .wispAnimation(.navigation, value: browser.destination)
+                .wispAnimation(.navigation, value: browser.folderID)
             }
             Divider()
             HStack {
@@ -201,10 +204,19 @@ struct DesktopSidebar: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 9)
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-            .background(selected ? WispStyle.surface : .clear, in: WispStyle.rectangle)
+            .background {
+                if selected {
+                    WispStyle.rectangle.fill(WispStyle.surface)
+                        .matchedGeometryEffect(id: "selection", in: activeRow)
+                        .transition(.identity)
+                        .allowsHitTesting(false)
+                }
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wispPress)
+        .zIndex(selected ? 0 : 1)
+        .transition(.identity)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

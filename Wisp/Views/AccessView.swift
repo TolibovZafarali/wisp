@@ -6,6 +6,7 @@ struct AccessView: View {
     @Environment(Library.self) private var library
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
 
     private enum Flow {
         case create, restore, recover, cloud
@@ -35,6 +36,7 @@ struct AccessView: View {
     }
 
     @State private var page = Page.welcome
+    @State private var movingBack = false
     @State private var recovery = ""
     @State private var input = ""
     @State private var file: URL?
@@ -63,30 +65,20 @@ struct AccessView: View {
             #endif
             GeometryReader { geometry in
                 let compact = geometry.size.height < 700
-                ScrollView {
-                    VStack(spacing: 0) {
-                        if let progress = page.progress { navigation(progress) }
-                        Spacer(minLength: compact ? 10 : 24)
-                        content(compact: compact)
-                        #if os(iOS)
-                        Spacer(minLength: compact ? 22 : 34)
-                        #else
-                        Color.clear.frame(height: compact ? 20 : 36)
-                        #endif
-                        actions
-                        #if os(macOS)
-                        Spacer(minLength: 14)
-                        #endif
+                VStack(spacing: 0) {
+                    if let progress = page.progress {
+                        navigation(progress)
+                            .frame(maxWidth: 390)
+                            .padding(.horizontal, 26)
+                            .transition(.opacity)
                     }
-                    .frame(maxWidth: 390)
-                    .padding(.horizontal, 26)
-                    .padding(.top, compact ? 6 : 16)
-                    .padding(.bottom, compact ? 10 : 24)
-                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                    GeometryReader { viewport in
+                        step(compact: compact, height: viewport.size.height)
+                            .id(page)
+                            .transition(pageTransition)
+                    }
                 }
-                .id(page)
-                .transition(reduceMotion ? .identity : .opacity)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: page)
+                .padding(.top, compact ? 6 : 16)
             }
         }
         .disabled(library.busy)
@@ -112,6 +104,52 @@ struct AccessView: View {
         }
     }
 
+    private func step(compact: Bool, height: CGFloat) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                Spacer(minLength: compact ? 10 : 24)
+                content(compact: compact)
+                #if os(iOS)
+                Spacer(minLength: compact ? 22 : 34)
+                #else
+                Color.clear.frame(height: compact ? 20 : 36)
+                #endif
+                actions
+                #if os(macOS)
+                Spacer(minLength: 14)
+                #endif
+            }
+            .frame(maxWidth: 390)
+            .padding(.horizontal, 26)
+            .padding(.bottom, compact ? 10 : 24)
+            .frame(maxWidth: .infinity, minHeight: height)
+        }
+    }
+
+    private struct StepAppearance: ViewModifier {
+        let offset: CGFloat
+
+        func body(content: Content) -> some View {
+            content.offset(x: offset).opacity(offset == 0 ? 1 : 0.55)
+        }
+    }
+
+    private var pageTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        let fromLeading = movingBack != (layoutDirection == .rightToLeft)
+        // Retire the old step immediately, including any key or PIN controls.
+        let arrival = StepAppearance(offset: fromLeading ? -16 : 16)
+        return .asymmetric(insertion: .modifier(active: arrival, identity: StepAppearance(offset: 0)),
+                           removal: .identity)
+    }
+
+    private func go(to next: Page) {
+        movingBack = (next.progress?.step ?? 0) < (page.progress?.step ?? 0)
+        withAnimation(WispMotion.navigation.animation(reduceMotion: reduceMotion)) {
+            page = next
+        }
+    }
+
     private func navigation(_ progress: (step: Int, total: Int)) -> some View {
         ZStack(alignment: .leading) {
             HStack(spacing: 6) {
@@ -128,7 +166,7 @@ struct AccessView: View {
                     .frame(width: 44, height: 44)
                     .background(WispStyle.surface, in: Circle())
             }
-            .buttonStyle(.plain).accessibilityLabel("Back")
+            .buttonStyle(.wispPress).accessibilityLabel("Back")
             .keyboardShortcut(.cancelAction)
         }
     }
@@ -190,6 +228,8 @@ struct AccessView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(subtitle).font(.body).foregroundStyle(error ? .red : WispStyle.secondary)
                 .lineSpacing(3).frame(maxWidth: 334)
+                .contentTransition(.opacity)
+                .wispAnimation(.feedback, value: error)
         }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -198,6 +238,8 @@ struct AccessView: View {
         case .restore:
             heading("Restore a backup", "Select your encrypted .wisp file and enter its recovery key.")
             secondary(file == nil ? "Select a Wisp backup" : "Backup selected", icon: "archivebox") { picker = true }
+                .contentTransition(.opacity)
+                .wispAnimation(.change, value: file != nil)
         case .cloud:
             heading("Join your iCloud vault", "Enter the recovery key you saved on your first device.")
         default:
@@ -213,10 +255,10 @@ struct AccessView: View {
         VStack(spacing: 8) {
             switch page {
             case .welcome where !locked:
-                primary("Next") { page = .options }
-                secondary("Restore encrypted backup", icon: "arrow.counterclockwise") { page = .key(.restore) }
+                primary("Next") { go(to: .options) }
+                secondary("Restore encrypted backup", icon: "arrow.counterclockwise") { go(to: .key(.restore)) }
                 if library.cloudAvailable {
-                    secondary("Join existing iCloud vault", icon: "icloud") { page = .key(.cloud) }
+                    secondary("Join existing iCloud vault", icon: "icloud") { go(to: .key(.cloud)) }
                 }
             case .welcome:
                 primary("Unlock Wisp", enabled: !requiresPIN || digits.count == 4) {
@@ -226,24 +268,24 @@ struct AccessView: View {
                 }
                 secondary("Use recovery key", icon: "key") {
                     clearPIN()
-                    page = .key(.recover)
+                    go(to: .key(.recover))
                 }
             case .options:
                 primary("Next", enabled: canCreate) {
                     if recovery.isEmpty { recovery = DocumentVault.newRecoveryKey() }
-                    page = .key(.create)
+                    go(to: .key(.create))
                 }
             case .key(.create):
-                primary("I’ve saved my key") { page = .pin(.create) }
+                primary("I’ve saved my key") { go(to: .pin(.create)) }
             case .key(let flow):
                 primary("Recover", enabled: !input.isEmpty && (flow != .restore || file != nil)) {
-                    page = .pin(flow)
+                    go(to: .pin(flow))
                 }
             case .pin(let flow):
                 primary("Next", enabled: digits.count == 4) {
                     firstPIN = digits
                     digits = ""
-                    page = .confirm(flow)
+                    go(to: .confirm(flow))
                 }
             case .confirm(let flow):
                 primary(flow.finish, enabled: digits.count == 4 && (flow != .create || canCreate)) {
@@ -270,7 +312,7 @@ struct AccessView: View {
         Button(action: action) {
             Label(title, systemImage: icon).font(.callout.weight(.medium))
                 .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(.wispPress)
     }
 
     private func clearPIN() {
@@ -283,14 +325,14 @@ struct AccessView: View {
         clearPIN()
         switch page {
         case .welcome: break
-        case .key(.create): page = .options
+        case .key(.create): go(to: .options)
         case .options, .key:
             input = ""
             recovery = ""
             file = nil
-            page = .welcome
-        case .pin(let flow): page = .key(flow)
-        case .confirm(let flow): page = .pin(flow)
+            go(to: .welcome)
+        case .pin(let flow): go(to: .key(flow))
+        case .confirm(let flow): go(to: .pin(flow))
         }
     }
 

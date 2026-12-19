@@ -28,12 +28,15 @@ struct DocumentDetail: View {
             VStack(alignment: .leading, spacing: 0) {
                 toolbar(doc)
                 if doc.needsReview && doc.deleted == nil { review(doc) }
-                if let progress {
-                    HStack(spacing: 10) {
-                        ProgressView().controlSize(.small)
-                        Text(progress).font(.callout).foregroundStyle(WispStyle.secondary)
-                    }.padding(.horizontal, WispStyle.Space.page).padding(.bottom, 10)
+                ZStack {
+                    if let progress {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text(progress).font(.callout).foregroundStyle(WispStyle.secondary)
+                        }.padding(.horizontal, WispStyle.Space.page).padding(.bottom, 10)
+                    }
                 }
+                .wispAnimation(.feedback, value: progress != nil)
                 preview(doc)
             }
             .foregroundStyle(WispStyle.ink).background(WispStyle.paper).tint(WispStyle.ink).preferredColorScheme(.light)
@@ -287,17 +290,32 @@ private struct DeletedPreview: View {
 
 private struct TextPanel: View {
     let pages: [String]
+    @State private var copiedPage: Int?
+
     var body: some View {
         FormPanel(title: "Recognized text") {
             ForEach(Array(pages.enumerated()), id: \.offset) { i, page in
                 if pages.count > 1 { SectionHeading("Page \(i + 1)") }
                 Text(page).lineSpacing(4).textSelection(.enabled)
                 if !page.isEmpty {
-                    Button("Copy text", systemImage: "doc.on.doc") {
-                        PrivateClipboard.copy(page)
-                    }.buttonStyle(WispButtonStyle())
+                    let copied = copiedPage == i
+                    Button {
+                        copiedPage = PrivateClipboard.copy(page) ? i : nil
+                    } label: {
+                        Label(copied ? "Copied" : "Copy text", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.opacity)
+                    }
+                    .buttonStyle(WispButtonStyle())
+                    .accessibilityLabel("Copy text")
+                    .accessibilityValue(copied ? "Copied" : "")
+                    .wispAnimation(.feedback, value: copied)
                 }
             }
+        }
+        .task(id: copiedPage) {
+            guard copiedPage != nil else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copiedPage = nil
         }
     }
 }

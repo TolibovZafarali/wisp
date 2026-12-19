@@ -18,14 +18,23 @@ struct BottomNavigation: View {
     let selection: Item
     let onSelect: (Item) -> Void
     let onScan: () -> Void
+    @Namespace private var activeTab
 
     var body: some View {
         HStack(spacing: WispStyle.Space.barGap) {
             HStack(spacing: 0) {
                 ForEach(Item.allCases, id: \.self) { item in
-                    tab(item)
+                    tab(item).matchedGeometryEffect(id: item, in: activeTab)
                 }
             }
+            .background {
+                Capsule().fill(WispStyle.paper)
+                    .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                    .padding(.vertical, 5)
+                    .matchedGeometryEffect(id: selection, in: activeTab, isSource: false)
+                    .allowsHitTesting(false)
+            }
+            .wispAnimation(.navigation, value: selection)
             .padding(.horizontal, 5)
             .background(WispStyle.surface, in: Capsule())
 
@@ -40,7 +49,7 @@ struct BottomNavigation: View {
             .accessibilityLabel("Scan document")
             .accessibilityIdentifier("scan")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wispPress)
         .padding(.vertical, WispStyle.Space.barInset)
     }
 
@@ -63,13 +72,6 @@ struct BottomNavigation: View {
             }
             .frame(maxWidth: .infinity, minHeight: WispStyle.barHeight)
             .foregroundStyle(selected ? WispStyle.ink : WispStyle.secondary)
-            .background {
-                if selected {
-                    Capsule().fill(WispStyle.paper)
-                        .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
-                        .padding(.vertical, 5)
-                }
-            }
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])

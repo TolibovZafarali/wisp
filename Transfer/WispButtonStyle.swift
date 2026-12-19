@@ -26,6 +26,7 @@ struct WispButtonStyle: ButtonStyle {
             .frame(minHeight: size == .large ? 54 : 44)
             .background(background, in: Capsule())
             .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
+            .wispAnimation(.change, value: enabled)
+            .wispPressed(configuration.isPressed)
     }
 }

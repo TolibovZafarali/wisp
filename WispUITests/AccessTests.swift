@@ -181,6 +181,31 @@ final class AccessTests: XCTestCase {
         unlock(app, rejecting: pin, accepting: replacement)
     }
 
+    @MainActor func testBackThroughSetupClearsPINAndPreservesOptions() {
+        let app = open("-WispWelcome")
+        chooseOptions(app)
+        let key = app.staticTexts["setupRecoveryKey"]
+        let next = app.buttons["Next"]
+        let back = app.buttons["Back"]
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        press(app.buttons["I’ve saved my key"])
+        XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+        enterDigits("0374", in: app)
+        press(next)
+        XCTAssertTrue(app.staticTexts["Confirm your PIN"].waitForExistence(timeout: 5))
+        enterDigits("03", in: app)
+        press(back)
+        XCTAssertTrue(app.staticTexts["Create a PIN"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Backspace"].isEnabled)
+        XCTAssertFalse(next.isEnabled)
+        XCTAssertFalse(app.buttons["Create vault"].exists)
+        press(back)
+        XCTAssertTrue(key.waitForExistence(timeout: 5))
+        press(back)
+        XCTAssertTrue(key.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(next.isEnabled)
+    }
+
     @MainActor func testNewLibraryWelcomeAndRestorePath() {
         let app = open("-WispWelcome")
         let next = app.buttons["Next"]

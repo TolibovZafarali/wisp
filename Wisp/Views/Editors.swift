@@ -92,8 +92,9 @@ struct FolderEditor: View {
                                 .foregroundStyle(selected ? WispStyle.paper : WispStyle.ink)
                                 .background(selected ? WispStyle.ink : WispStyle.surface, in: Circle())
                                 .contentShape(Circle())
+                                .wispAnimation(.feedback, value: selected)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.wispPress)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
@@ -265,6 +266,7 @@ struct DetailsEditor: View {
                 .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
                 .disabled(document.title.trimmed.isEmpty)
             }
+            .wispAnimation(.feedback, value: issue != nil)
             .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
             .background(WispStyle.paper)
         }

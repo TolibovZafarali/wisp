@@ -61,9 +61,17 @@ struct StreamingTransferPanel: View {
         FormPanel(title: "Export") {
             QuietMessage(title: transfer.filename, message: ByteCountFormatter.string(fromByteCount: Int64(transfer.byteCount), countStyle: .file) + " of source files")
             Text("This large export saves directly to a folder outside the vault. Choose a private location. You can share the saved copy from there.")
-            if saving { ProgressView("Saving…") }
-            else { ActionRow("Choose folder", "folder") { picker = true } }
-            if let issue { Text(issue) }
+            VStack(alignment: .leading, spacing: 12) {
+                if saving {
+                    ProgressView("Saving…").frame(maxWidth: .infinity, minHeight: 54)
+                } else {
+                    ActionRow("Choose folder", "folder") { picker = true }
+                    if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
+                }
+            }
+            .disabled(saving)
+            .wispAnimation(.feedback, value: saving)
+            .wispAnimation(.feedback, value: issue != nil)
         }
         .fileImporter(isPresented: $picker, allowedContentTypes: [.folder]) { result in
             guard case .success(let folder) = result else { issue = "Could not open that folder."; return }

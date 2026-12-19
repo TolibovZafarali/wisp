@@ -9,6 +9,7 @@ struct DocumentSearchField: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: WispStyle.Icon.search, weight: .medium))
                 .foregroundStyle(focused ? WispStyle.ink : WispStyle.secondary)
+                .wispAnimation(.feedback, value: focused)
                 .accessibilityHidden(true)
 
             TextField(
@@ -34,7 +35,7 @@ struct DocumentSearchField: View {
                         .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.wispPress)
                 .accessibilityLabel("Clear search")
             }
         }
@@ -44,10 +45,10 @@ struct DocumentSearchField: View {
         .frame(minHeight: WispStyle.fieldHeight)
         .background(WispStyle.surface, in: Capsule())
         .overlay {
-            if focused {
-                Capsule().strokeBorder(WispStyle.ink, lineWidth: WispStyle.outline)
-                    .allowsHitTesting(false)
-            }
+            Capsule().strokeBorder(WispStyle.ink, lineWidth: WispStyle.outline)
+                .opacity(focused ? 1 : 0)
+                .wispAnimation(.feedback, value: focused)
+                .allowsHitTesting(false)
         }
         .contentShape(Rectangle())
         .onTapGesture { focused = true }

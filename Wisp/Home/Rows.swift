@@ -35,7 +35,12 @@ struct DocumentCell: View {
             #if os(macOS)
             .padding(.horizontal, 8)
             .padding(.vertical, browser.grid ? 8 : 0)
-            .background(browser.preview == document.id ? WispStyle.surface : .clear, in: WispStyle.rectangle)
+            .background {
+                let previewing = browser.preview == document.id
+                WispStyle.rectangle.fill(WispStyle.surface)
+                    .opacity(previewing ? 1 : 0)
+                    .wispAnimation(.feedback, value: previewing)
+            }
             #endif
             .contextMenu {
                 if document.deleted != nil {
@@ -111,7 +116,7 @@ struct FolderRow: View {
                 #endif
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).contextMenu { FolderMenu(folder: folder) }
+            .buttonStyle(.wispPress).contextMenu { FolderMenu(folder: folder) }
             .accessibilityIdentifier("folder." + folder.name)
             if !browser.grid { RowSeparator() }
         }
@@ -206,6 +211,8 @@ private struct SelectionActionStyle: ButtonStyle {
         configuration.label
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
-            .opacity(enabled ? (configuration.isPressed ? 0.55 : 1) : 0.42)
+            .opacity(enabled ? 1 : 0.42)
+            .wispAnimation(.feedback, value: enabled)
+            .wispPressed(configuration.isPressed)
     }
 }

@@ -158,31 +158,16 @@ struct ImportReview: View {
     }
 
     @ViewBuilder private func row(_ index: Int) -> some View {
-        let value = custom[index] ?? ""
-        Button {
+        InstructionDisclosure(expanded: expanded == index, instructions: custom[index] ?? "") {
             expanded = expanded == index ? nil : index
-        } label: {
-            HStack(spacing: 8) {
-                fileLabel(index)
-                Spacer()
-                if !InstructionField.isValid(value) {
-                    Text("Too long").font(.caption.bold()).foregroundStyle(.red)
-                } else if !value.trimmed.isEmpty {
-                    Text("Custom").font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(WispStyle.paper, in: Capsule())
-                }
-                Image(systemName: expanded == index ? "chevron.up" : "chevron.down").font(.caption.bold())
-                    .foregroundStyle(WispStyle.secondary).accessibilityHidden(true)
-            }
-            .padding(.vertical, 10).padding(.leading, 10).padding(.trailing, 16)
-            .frame(minHeight: WispStyle.minimumTap).wispSurface()
+        } title: {
+            fileLabel(index)
         }
-        .buttonStyle(.plain)
         .accessibilityIdentifier("import.item.\(index)")
         if expanded == index {
             let binding = Binding(get: { custom[index] ?? "" }, set: { custom[index] = $0 })
             InstructionField(text: binding, identifier: "instructions.\(index)")
+                .transition(.identity)
             if !batch.trimmed.isEmpty {
                 Text("Leave blank to use the batch instructions.")
                     .font(.footnote).foregroundStyle(WispStyle.secondary)

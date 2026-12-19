@@ -78,8 +78,9 @@ struct DocumentRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.vertical, grid ? 0 : verticalInset)
             .contentShape(Rectangle())
+            .wispAnimation(.change, value: selecting)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wispPress)
         .accessibilityIdentifier("document." + (document.sampleKind?.rawValue ?? document.id.uuidString))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

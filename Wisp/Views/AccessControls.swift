@@ -28,8 +28,9 @@ struct SetupOption: ToggleStyle {
                     .strokeBorder(configuration.isOn ? .black : WispStyle.separator, lineWidth: configuration.isOn ? 1.5 : 1)
             }
             .contentShape(Rectangle())
+            .wispAnimation(.feedback, value: configuration.isOn)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wispPress)
         .accessibilityHint(Text(detail))
     }
 }
@@ -46,6 +47,7 @@ struct PINPad: View {
                 ForEach(0..<4) { index in
                     Circle().fill(index < digits.count ? .black : Color(white: 0.87))
                         .frame(width: 15, height: 15)
+                        .wispAnimation(.feedback, value: index < digits.count)
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -69,7 +71,7 @@ struct PINPad: View {
                         Image(systemName: "delete.left").font(.system(size: 23, weight: .medium))
                             .frame(width: size, height: size).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.wispPress)
                     .accessibilityLabel("Backspace")
                     .keyboardShortcut(.delete, modifiers: [])
                     .disabled(digits.isEmpty)
@@ -88,7 +90,7 @@ struct PINPad: View {
                 .frame(width: size, height: size)
                 .background(WispStyle.surface, in: Circle()).contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wispPress)
         .keyboardShortcut(KeyEquivalent(Character(String(n))), modifiers: [])
         .disabled(digits.count == 4)
     }
@@ -122,8 +124,10 @@ struct RecoveryKeyCard: View {
                     .font(.body.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .contentShape(Rectangle())
+                    .contentTransition(.opacity)
+                    .wispAnimation(.change, value: copied)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.wispPress)
             .task(id: copied) {
                 guard copied else { return }
                 do { try await Task.sleep(for: .seconds(3)) } catch { return }

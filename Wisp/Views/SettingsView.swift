@@ -89,7 +89,7 @@ private struct SettingsDetail: View {
             if let text = notice ?? library.notice {
                 HStack(spacing: 12) {
                     if operation != nil { ProgressView().controlSize(.small) }
-                    settingsNote(text)
+                    settingsNote(text).contentTransition(.opacity)
                     Spacer(minLength: 0)
                     if operation == nil {
                         MediaIcon("Dismiss message", "xmark") {
@@ -98,6 +98,7 @@ private struct SettingsDetail: View {
                     }
                 }
                 .wispCard()
+                .wispAnimation(.feedback, value: operation != nil)
                 .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 8)
                 .background(WispStyle.paper)
             }
@@ -154,6 +155,8 @@ private struct SettingsDetail: View {
                 }
             } label: {
                 MenuValue(interval(library.preferences.lockMinutes))
+                    .contentTransition(.opacity)
+                    .wispAnimation(.feedback, value: library.preferences.lockMinutes)
             }
             .plainMenu()
             .accessibilityLabel("Lock after inactivity")
@@ -175,10 +178,12 @@ private struct SettingsDetail: View {
             if let bytes {
                 Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
                     .font(.title2.bold()).tracking(-0.5)
+                    .contentTransition(.opacity)
             }
             else { ProgressView().controlSize(.small) }
         }
         .wispCard()
+        .wispAnimation(.change, value: bytes)
         ActionRow("Check vault integrity", "checkmark.shield") {
             perform("Checking encrypted files…") {
                 try await library.vault.verifyIntegrity()
@@ -252,10 +257,13 @@ private struct SettingsDetail: View {
         if library.preferences.localModel && modelAvailable == false {
             settingsNote("The model is unavailable. Wisp uses local rules and can retry when the model is ready.")
         }
-        Toggle("File documents automatically", isOn: preference(\.automaticFiling))
-        if library.preferences.automaticFiling {
-            Toggle("Create subfolders", isOn: preference(\.useSubfolders))
+        VStack(spacing: 12) {
+            Toggle("File documents automatically", isOn: preference(\.automaticFiling))
+            if library.preferences.automaticFiling {
+                Toggle("Create subfolders", isOn: preference(\.useSubfolders))
+            }
         }
+        .wispAnimation(.change, value: library.preferences.automaticFiling)
         Toggle("Name documents automatically", isOn: preference(\.automaticNaming))
         Toggle("Check for similar documents", isOn: preference(\.detectSimilar))
         SectionHeading("Family members")

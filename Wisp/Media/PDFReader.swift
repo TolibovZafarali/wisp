@@ -96,7 +96,14 @@ struct PDFReader<Actions: View>: View {
         Group {
             if let view, let document = view.document {
                 VStack(spacing: 0) {
-                    if finding { search(view) }
+                    VStack(spacing: 0) {
+                        if finding {
+                            search(view)
+                                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -4)),
+                                                        removal: .identity))
+                        }
+                    }
+                    .wispAnimation(.change, value: finding)
                     #if os(macOS)
                     HStack(spacing: 0) {
                         if thumbnails { NativeThumbnails(reader: view).frame(width: 104) }
@@ -216,6 +223,8 @@ struct PDFReader<Actions: View>: View {
                     Text(matches.isEmpty ? "No match" : "\(match + 1)/\(matches.count)")
                         .font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
                         .foregroundStyle(WispStyle.secondary)
+                        .contentTransition(.opacity)
+                        .wispAnimation(.feedback, value: match)
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 MediaIcon("Previous match", "chevron.up") { select(match - 1, in: reader) }.disabled(matches.isEmpty)

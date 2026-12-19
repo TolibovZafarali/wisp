@@ -45,6 +45,8 @@ struct MediaGlyph: View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: .medium))
             .symbolRenderingMode(.monochrome)
+            .contentTransition(.opacity)
+            .wispAnimation(.feedback, value: symbol)
             .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap)
             .background(WispStyle.surface, in: Circle().inset(by: 4))
             .contentShape(Rectangle())
@@ -64,7 +66,7 @@ struct MediaIcon: View {
 
     var body: some View {
         Button(action: action) { MediaGlyph(symbol) }
-            .buttonStyle(.plain)
+            .buttonStyle(.wispPress)
             .accessibilityLabel(label)
             .help(label)
     }
@@ -118,6 +120,8 @@ struct MediaPicker<Option: RawRepresentable & Hashable & CaseIterable>: View whe
                 }
             } label: {
                 MenuValue(value.rawValue)
+                    .contentTransition(.opacity)
+                    .wispAnimation(.feedback, value: value)
             }
             .plainMenu()
             .accessibilityLabel(title.isEmpty ? "File size unit" : title)
@@ -198,6 +202,18 @@ struct MediaPanel<Content: View>: View {
     }
 }
 
+struct EditorProgress: View {
+    let busy: Bool
+
+    var body: some View {
+        ZStack {
+            if busy { ProgressView().padding().wispSurface() }
+        }
+        .wispAnimation(.feedback, value: busy)
+        .allowsHitTesting(false)
+    }
+}
+
 struct PageStep: View {
     @Binding var index: Int
     let count: Int
@@ -206,11 +222,13 @@ struct PageStep: View {
         HStack(spacing: 0) {
             MediaIcon("Previous page", "chevron.left") { index -= 1 }.disabled(index <= 0)
             Text("\(index + 1) / \(count)").font(.subheadline.weight(.semibold).monospacedDigit()).lineLimit(1)
+                .contentTransition(.opacity)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .minimumScaleFactor(0.65)
                 .accessibilityLabel("Page \(index + 1) of \(count)")
             MediaIcon("Next page", "chevron.right") { index += 1 }.disabled(index + 1 >= count)
         }
+        .wispAnimation(.feedback, value: index)
     }
 }
 

@@ -24,6 +24,8 @@ struct HomeView: View {
 
     private var main: Bool { browser.destination == .home }
     private var searchingText: Bool { !browser.query.trimmed.isEmpty }
+    private var controlsTransition: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
+
     private var title: String {
         if let folder = library.state.folder(browser.folderID) { return folder.name }
         return browser.destination.rawValue
@@ -45,21 +47,26 @@ struct HomeView: View {
             VStack(spacing: 0) {
                 content.frame(maxHeight: visible.size.height).layoutPriority(1)
                 Spacer(minLength: 0)
-                if browser.selecting {
-                    let ids = browser.visibleSelection(in: library.state, results: results)
-                    SelectionBar(ids: ids)
-                        .onChange(of: ids != browser.selected, initial: true) { _, stale in
-                            if stale { browser.selected = [] }
-                        }
+                ZStack(alignment: .bottom) {
+                    if browser.selecting {
+                        let ids = browser.visibleSelection(in: library.state, results: results)
+                        SelectionBar(ids: ids)
+                            .transition(controlsTransition)
+                            .onChange(of: ids != browser.selected, initial: true) { _, stale in
+                                if stale { browser.selected = [] }
+                            }
+                    }
+                    #if os(iOS)
+                    if !browser.selecting {
+                        BottomNavigation(selection: browser.tab) { item in
+                            searchFocused = false
+                            browser.go(item == .home ? .home : item == .folders ? .folders : .favorites)
+                        } onScan: { browser.show(.scan) }
+                        .transition(controlsTransition)
+                    }
+                    #endif
                 }
-                #if os(iOS)
-                if !browser.selecting {
-                    BottomNavigation(selection: browser.tab) { item in
-                        searchFocused = false
-                        browser.go(item == .home ? .home : item == .folders ? .folders : .favorites)
-                    } onScan: { browser.show(.scan) }
-                }
-                #endif
+                .wispAnimation(.change, value: browser.selecting)
             }
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
@@ -171,19 +178,25 @@ struct HomeView: View {
             if let status = library.activity ?? library.processing {
                 Text(status).font(.footnote).foregroundStyle(WispStyle.secondary).padding(.top, 10)
             }
-            if browser.selecting {
-                HStack {
-                    Button("Select all") {
-                        let ids = searchingText ? (results ?? []) : nav.scoped(library.state).map(\.id)
-                        nav.selected = Set(ids)
+            VStack(spacing: 0) {
+                if browser.selecting {
+                    HStack {
+                        Button("Select all") {
+                            let ids = searchingText ? (results ?? []) : nav.scoped(library.state).map(\.id)
+                            nav.selected = Set(ids)
+                        }
+                        .disabled(searching)
+                        Spacer()
+                        Text("\(nav.selected.count) selected").fontWeight(.medium).foregroundStyle(WispStyle.secondary)
+                            .monospacedDigit()
+                        Spacer()
+                        Button("Done") { nav.finishSelection() }
                     }
-                    .disabled(searching)
-                    Spacer()
-                    Text("\(nav.selected.count) selected").fontWeight(.medium).foregroundStyle(WispStyle.secondary)
-                    Spacer()
-                    Button("Done") { nav.finishSelection() }
-                }.font(.subheadline.bold()).buttonStyle(.plain).padding(.vertical, 12)
+                    .font(.subheadline.bold()).buttonStyle(.wispPress).padding(.vertical, 12)
+                    .transition(controlsTransition)
+                }
             }
+            .wispAnimation(.change, value: browser.selecting)
             if section == nil { Spacer().frame(height: 14) }
         }.padding(.top, WispStyle.Space.headerTop)
     }
@@ -213,6 +226,7 @@ struct HomeView: View {
                     ForEach(docs) { doc in DocumentCell(document: doc, inset: inset, divider: doc.id != docs.last?.id) }
                 }
             }
+            .wispAnimation(.change, value: browser.grid)
         }
     }
 

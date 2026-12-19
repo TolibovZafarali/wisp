@@ -170,7 +170,10 @@ struct TransferPanel: View {
             ShareLink(item: item, preview: SharePreview(item.filename)) { shareLabel }
                 .buttonStyle(WispButtonStyle()).controlSize(.large)
             #endif
-            if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
+            ZStack {
+                if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
+            }
+            .wispAnimation(.feedback, value: issue != nil)
         }
         #if os(iOS)
         .presentationDetents([.medium, .large])

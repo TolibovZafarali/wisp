@@ -192,7 +192,7 @@ private struct PageOrganizer: View {
         }
         .disabled(task != nil)
         .interactiveDismissDisabled(changed || task != nil)
-        .overlay { if task != nil { ProgressView().padding().wispSurface() } }
+        .overlay { EditorProgress(busy: task != nil) }
         .onAppear { if edits.isEmpty { reset() } }
         .onDisappear { task?.cancel() }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
@@ -227,6 +227,8 @@ private struct PageOrganizer: View {
                 .frame(width: 56, height: 76).padding(6)
                 .background(WispStyle.surface, in: RoundedRectangle(cornerRadius: 12))
             Text("\(index + 1)").font(.subheadline.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+                .contentTransition(.opacity)
+                .wispAnimation(.feedback, value: index)
                 .padding(.leading, 8)
             Spacer(minLength: 0)
             MediaIcon("Rotate page clockwise", "rotate.right") {

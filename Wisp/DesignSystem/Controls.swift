@@ -20,10 +20,15 @@ struct SelectionIndicator: View {
     let selected: Bool
 
     var body: some View {
-        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 23))
-            .foregroundStyle(selected ? WispStyle.ink : Color(white: 0.54))
-            .accessibilityHidden(true)
+        ZStack {
+            Image(systemName: "circle").foregroundStyle(Color(white: 0.54))
+                .opacity(selected ? 0 : 1)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(WispStyle.ink)
+                .opacity(selected ? 1 : 0)
+        }
+        .font(.system(size: 23))
+        .wispAnimation(.feedback, value: selected)
+        .accessibilityHidden(true)
     }
 }
 
@@ -40,7 +45,7 @@ struct CheckStyle: ToggleStyle {
             .frame(minHeight: WispStyle.minimumTap)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.wispPress)
         .accessibilityValue(configuration.isOn ? "On" : "Off")
     }
 }
@@ -84,7 +89,7 @@ struct ActionRow: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .frame(minHeight: 54).wispSurface()
-        }.buttonStyle(.plain)
+        }.buttonStyle(.wispPress)
     }
 }
 

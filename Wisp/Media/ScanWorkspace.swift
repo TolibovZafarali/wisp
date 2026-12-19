@@ -48,7 +48,7 @@ struct ScanWorkspace: View {
                         } label: {
                             Label("Restore previous page", systemImage: "arrow.uturn.backward")
                                 .frame(minHeight: WispStyle.minimumTap)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.wispPress)
                     }
                     if !pages.isEmpty, pages.indices.contains(current) {
                         editor(pages[current])
@@ -61,6 +61,8 @@ struct ScanWorkspace: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
+                        .contentTransition(.opacity)
+                        .wispAnimation(.change, value: mode)
                     }
                     capture
                     if pages.isEmpty { filingField.padding(.top, 8) }
@@ -70,6 +72,7 @@ struct ScanWorkspace: View {
                             Toggle("Both sides on one page", isOn: $combineSides).toggleStyle(CheckStyle())
                         }
                         QualityControls(quality: $quality, limit: $limit)
+                            .wispAnimation(.change, value: quality == .custom)
                         Text("Saving keeps the unadjusted pages. Locking the vault discards unsaved scans.")
                             .font(.footnote).foregroundStyle(WispStyle.secondary)
                     }
@@ -83,6 +86,8 @@ struct ScanWorkspace: View {
                 let outputCount = mode == .card && combineSides ? 1 : pages.count
                 Button(action: save) {
                     Text(outputCount == 1 ? "Save 1 page" : "Save \(outputCount) pages").frame(maxWidth: .infinity)
+                        .contentTransition(.opacity)
+                        .wispAnimation(.feedback, value: outputCount)
                 }
                 .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -92,7 +97,7 @@ struct ScanWorkspace: View {
             }
         }
         .disabled(task != nil)
-        .overlay { if task != nil { ProgressView().padding().wispSurface() } }
+        .overlay { EditorProgress(busy: task != nil) }
         .interactiveDismissDisabled(!pages.isEmpty || removed != nil || task != nil)
         #if DEBUG && (os(macOS) || targetEnvironment(simulator))
         .onAppear {
@@ -208,7 +213,11 @@ struct ScanWorkspace: View {
         HStack {
             PageStep(index: $current, count: pages.count)
             Spacer()
-            if mode == .card { Text(current == 0 ? "Front" : "Back").font(.headline) }
+            if mode == .card {
+                Text(current == 0 ? "Front" : "Back").font(.headline)
+                    .contentTransition(.opacity)
+                    .wispAnimation(.feedback, value: current)
+            }
         }
         if mode == .multipage && pages.count > 1 { overview }
         ScanPreview(page: page)
@@ -226,7 +235,7 @@ struct ScanWorkspace: View {
         if !others.isEmpty {
             Button("Also check \(others.count) other \(others.count == 1 ? "page" : "pages")") {
                 if let next = others.first(where: { $0 > current }) ?? others.first { current = next }
-            }.buttonStyle(.plain).font(.footnote.bold()).underline()
+            }.buttonStyle(.wispPress).font(.footnote.bold()).underline()
         }
         HStack(spacing: 0) {
             MediaIcon("Rotate clockwise", "rotate.right") { pages[current].edits.rotate() }
@@ -260,7 +269,7 @@ struct ScanWorkspace: View {
             Button("Replace from Files") {
                 retake = current
                 showImporter = true
-            }.buttonStyle(.plain).font(.subheadline.weight(.semibold))
+            }.buttonStyle(.wispPress).font(.subheadline.weight(.semibold))
         }
         Divider()
         scanAdjustments
@@ -279,9 +288,9 @@ struct ScanWorkspace: View {
                                     .frame(width: 48, height: 60).padding(4)
                                     .background(WispStyle.surface, in: RoundedRectangle(cornerRadius: 9))
                                     .overlay {
-                                        if current == index {
-                                            RoundedRectangle(cornerRadius: 9).strokeBorder(lineWidth: 1.5)
-                                        }
+                                        RoundedRectangle(cornerRadius: 9).strokeBorder(lineWidth: 1.5)
+                                            .opacity(current == index ? 1 : 0)
+                                            .wispAnimation(.feedback, value: current == index)
                                     }
                                 Text("\(index + 1)").font(.caption.monospacedDigit())
                                     .fontWeight(current == index ? .bold : .regular)
@@ -324,7 +333,7 @@ struct ScanWorkspace: View {
                         }
                     }
                 }
-            }.buttonStyle(.plain).font(.subheadline.weight(.medium)).frame(minHeight: WispStyle.minimumTap)
+            }.buttonStyle(.wispPress).font(.subheadline.weight(.medium)).frame(minHeight: WispStyle.minimumTap)
         }
     }
 
