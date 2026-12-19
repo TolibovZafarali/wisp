@@ -36,21 +36,18 @@ enum MediaWork {
     }
 }
 
-struct MediaButtonStyle: ButtonStyle {
-    var primary = false
-    @Environment(\.isEnabled) private var enabled
+struct MediaGlyph: View {
+    let symbol: String
 
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.medium))
-            .foregroundStyle(primary ? WispStyle.paper : WispStyle.ink)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .frame(minHeight: WispStyle.minimumTap)
-            .background(primary ? WispStyle.ink : WispStyle.paper, in: WispStyle.rectangle)
-            .overlay(WispStyle.rectangle.strokeBorder(lineWidth: WispStyle.outline))
+    init(_ symbol: String) { self.symbol = symbol }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .medium))
+            .symbolRenderingMode(.monochrome)
+            .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap)
+            .background(WispStyle.surface, in: Circle().inset(by: 4))
             .contentShape(Rectangle())
-            .opacity(enabled ? (configuration.isPressed ? 0.68 : 1) : 0.38)
     }
 }
 
@@ -66,15 +63,34 @@ struct MediaIcon: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap)
-                .contentShape(Rectangle())
+        Button(action: action) { MediaGlyph(symbol) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .help(label)
+    }
+}
+
+struct MenuValue: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(textSize.isAccessibilitySize ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption.bold()).foregroundStyle(WispStyle.secondary)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .help(label)
+        .padding(.horizontal, 14).padding(.vertical, 7)
+        .frame(minHeight: 36)
+        .background(WispStyle.surface, in: WispStyle.rectangle)
+        .frame(minHeight: WispStyle.minimumTap)
+        .contentShape(Rectangle())
     }
 }
 
@@ -88,7 +104,7 @@ struct MediaPicker<Option: RawRepresentable & Hashable & CaseIterable>: View whe
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
         layout {
             if !title.isEmpty {
-                Text(title)
+                Text(title).font(.body.weight(.medium))
                 if !stacked { Spacer() }
             }
             Menu {
@@ -101,17 +117,9 @@ struct MediaPicker<Option: RawRepresentable & Hashable & CaseIterable>: View whe
                     }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Text(value.rawValue).fontWeight(.medium).multilineTextAlignment(stacked ? .leading : .trailing)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
-                }
-                .frame(minHeight: WispStyle.minimumTap)
-                .contentShape(Rectangle())
+                MenuValue(value.rawValue)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
+            .plainMenu()
             .accessibilityLabel(title.isEmpty ? "File size unit" : title)
             .accessibilityValue(value.rawValue)
         }
@@ -148,7 +156,7 @@ struct QualityControls: View {
             let stacked = textSize.isAccessibilitySize
             let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
             layout {
-                Text("Maximum")
+                Text("Maximum").font(.body.weight(.medium))
                 if !stacked { Spacer() }
                 HStack {
                     TextField("Size", text: $limit.value)
@@ -160,7 +168,7 @@ struct QualityControls: View {
                         .padding(.horizontal, 10)
                         .frame(width: stacked ? 156 : 96)
                         .frame(minHeight: WispStyle.minimumTap)
-                        .wispOutline()
+                        .wispSurface()
                     MediaPicker(title: "", value: $limit.unit).fixedSize()
                 }
             }
@@ -175,16 +183,7 @@ struct MediaPanel<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(title).font(WispStyle.Typography.section).accessibilityAddTraits(.isHeader)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                Spacer()
-                MediaIcon("Close", "xmark", action: close)
-            }
-            .padding(.leading, WispStyle.Space.page)
-            .padding(.trailing, 10)
-            .padding(.vertical, 6)
-            Divider()
+            PanelHeader(title: title, close: close)
             content()
         }
         .foregroundStyle(WispStyle.ink)
@@ -206,7 +205,7 @@ struct PageStep: View {
     var body: some View {
         HStack(spacing: 0) {
             MediaIcon("Previous page", "chevron.left") { index -= 1 }.disabled(index <= 0)
-            Text("\(index + 1) / \(count)").font(.subheadline.monospacedDigit()).lineLimit(1)
+            Text("\(index + 1) / \(count)").font(.subheadline.weight(.semibold).monospacedDigit()).lineLimit(1)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .minimumScaleFactor(0.65)
                 .accessibilityLabel("Page \(index + 1) of \(count)")

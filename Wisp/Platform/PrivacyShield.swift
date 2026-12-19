@@ -51,6 +51,11 @@ private final class ActivityObserver: UIGestureRecognizer {
             cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             cover.backgroundColor = .white
             window.addSubview(cover)
+            let mark = UIImageView(image: UIImage(named: "InkStar"))
+            mark.tintColor = .black
+            mark.frame = CGRect(x: cover.bounds.midX - 32, y: cover.bounds.midY - 32, width: 64, height: 64)
+            mark.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleLeftMargin, .flexibleRightMargin]
+            cover.addSubview(mark)
             shields.append(cover)
         }
     }
@@ -118,6 +123,11 @@ import AppKit
             cover.layer?.backgroundColor = NSColor.white.cgColor
             cover.autoresizingMask = [.width, .height]
             host.addSubview(cover, positioned: .above, relativeTo: content)
+            let mark = NSImageView(frame: NSRect(x: cover.bounds.midX - 32, y: cover.bounds.midY - 32, width: 64, height: 64))
+            mark.image = NSImage(named: "InkStar")
+            mark.contentTintColor = .black
+            mark.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+            cover.addSubview(mark)
             shields.append(cover)
         }
     }

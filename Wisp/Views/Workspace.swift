@@ -102,14 +102,22 @@ struct Workspace: View {
     @ViewBuilder private var content: some View {
         #if os(macOS)
         HSplitView {
-            DesktopSidebar().frame(minWidth: 164, idealWidth: 202, maxWidth: 280)
-            HomeView().frame(minWidth: 296, idealWidth: 388)
+            DesktopSidebar().frame(minWidth: 188, idealWidth: 212, maxWidth: 236)
+            HomeView().frame(minWidth: 296, idealWidth: 370, maxWidth: 398)
             Group {
                 if let id = browser.preview, library.state.document(id) != nil {
                     DocumentDetail(id: id, embedded: true).id(id)
                 } else {
-                    Text("Select a document to preview").foregroundStyle(WispStyle.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(spacing: 20) {
+                        VaultArtwork().frame(maxWidth: 250)
+                        Text("Select a document to preview")
+                            .font(.title3.weight(.semibold)).tracking(-0.3)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(WispStyle.surface, in: RoundedRectangle(cornerRadius: 25))
+                    .padding(16)
                 }
             }.frame(minWidth: 340, idealWidth: 520)
         }
@@ -138,49 +146,66 @@ struct DesktopSidebar: View {
 
     var body: some View {
         @Bindable var nav = browser
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Wisp").font(.system(size: 32, weight: .bold)).padding(.bottom, 8)
+        let folders = library.state.folders.filter { $0.parent == nil }.sorted { $0.name < $1.name }
+        VStack(alignment: .leading, spacing: 8) {
+            WispWordmark(size: 28).padding(.leading, 6).padding(.top, 4).padding(.bottom, 14)
             Button { browser.pickFiles = true } label: {
                 Label("Import", systemImage: "plus").frame(maxWidth: .infinity)
-            }.buttonStyle(MediaButtonStyle(primary: true))
+            }.buttonStyle(WispButtonStyle(primary: true))
             Button { browser.show(.scan) } label: {
                 Label("Scan", systemImage: "doc.viewfinder").frame(maxWidth: .infinity)
-            }.buttonStyle(MediaButtonStyle()).accessibilityIdentifier("scan")
+            }.buttonStyle(WispButtonStyle()).accessibilityIdentifier("scan")
             Toggle("Review imports", isOn: $nav.reviewImports)
                 .toggleStyle(CheckStyle())
+                .padding(.horizontal, 8)
                 .help("Review files and photos to add optional filing instructions before import.")
             ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 2) {
                     ForEach(Destination.allCases) { page in
                         if page != .review || library.state.active.contains(where: \.needsReview) {
-                            Button { browser.go(page) } label: {
-                                HStack {
-                                    Image(systemName: page.symbol).frame(width: 20)
-                                    Text(page.rawValue).fontWeight(browser.destination == page ? .bold : .regular)
-                                    Spacer()
-                                }.padding(.vertical, 10).padding(.horizontal, 8).contentShape(Rectangle())
-                                    .background(browser.destination == page ? Color(white: 0.94) : .white, in: WispStyle.rectangle)
+                            sidebarItem(page.rawValue, symbol: page.symbol,
+                                        selected: browser.destination == page && browser.folderID == nil) {
+                                browser.go(page)
                             }
-                            .buttonStyle(.plain).accessibilityIdentifier("navigation." + page.rawValue.lowercased())
+                            .accessibilityIdentifier("navigation." + page.rawValue.lowercased())
                         }
                     }
-                    Divider().padding(.vertical, 10)
-                    ForEach(library.state.folders.filter { $0.parent == nil }.sorted { $0.name < $1.name }) { folder in
-                        Button { browser.go(.folders, folder: folder.id) } label: {
-                            Label(folder.name, systemImage: folder.icon).padding(.vertical, 7)
-                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                        .contextMenu { FolderMenu(folder: folder) }
+                    if !folders.isEmpty {
+                        Text("My folders").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(WispStyle.secondary).accessibilityAddTraits(.isHeader)
+                            .padding(.leading, 10).padding(.top, 20).padding(.bottom, 4)
+                        ForEach(folders) { folder in
+                            sidebarItem(folder.name, symbol: folder.icon, selected: browser.folderID == folder.id) {
+                                browser.go(.folders, folder: folder.id)
+                            }
+                            .contextMenu { FolderMenu(folder: folder) }
+                        }
                     }
                 }
             }
             Divider()
             HStack {
-                Button { browser.show(.settings) } label: { Label("Settings", systemImage: "gearshape") }.buttonStyle(.plain)
-                Spacer()
+                sidebarItem("Settings", symbol: "gearshape", selected: false) { browser.show(.settings) }
                 MediaIcon("Lock vault", "lock") { library.lock() }
             }
-        }.padding(16).background(.white)
+        }.padding(16).background(WispStyle.paper)
+    }
+
+    private func sidebarItem(_ name: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).symbolVariant(selected ? .fill : .none)
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 20).accessibilityHidden(true)
+                Text(name).fontWeight(selected ? .semibold : .regular).multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .background(selected ? WispStyle.surface : .clear, in: WispStyle.rectangle)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 #endif

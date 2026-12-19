@@ -223,13 +223,19 @@ final class HomeTests: XCTestCase {
         tap(app.buttons["Move here"])
         XCTAssertTrue(app.buttons["Move here"].waitForNonExistence(timeout: 5))
         tap(app.buttons["navigation.folders"])
-        let moved = app.buttons["document.insurance"]
-        for _ in 0..<4 {
-            if moved.exists && moved.isHittable { break }
-            app.scrollViews.firstMatch.swipeUp()
+        // A compact screen may reveal only the first moved row after a swipe.
+        let navigationTop = app.buttons["scan"].frame.minY
+        for identifier in ["document.insurance", "document.lease"] {
+            let moved = app.buttons[identifier]
+            for _ in 0..<4 {
+                if moved.exists && moved.isHittable && moved.frame.maxY <= navigationTop { break }
+                app.scrollViews.firstMatch.swipeUp()
+            }
+            XCTAssertTrue(moved.waitForExistence(timeout: 4))
+            XCTAssertTrue(moved.isHittable)
+            XCTAssertLessThanOrEqual(moved.frame.maxY, navigationTop)
         }
-        XCTAssertTrue(moved.waitForExistence(timeout: 4))
-        XCTAssertTrue(app.buttons["document.lease"].exists)
+        recordScreen("Moved documents", after: app.buttons["document.lease"])
     }
 
     @MainActor

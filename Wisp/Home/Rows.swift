@@ -1,9 +1,17 @@
 import SwiftUI
 
+private struct RowSeparator: View {
+    @Environment(\.pixelLength) private var pixel
+
+    var body: some View {
+        WispStyle.separator.frame(height: pixel)
+            .padding(.leading, WispStyle.Icon.document.width + WispStyle.Space.thumbnailGap)
+    }
+}
+
 struct DocumentCell: View {
     @Environment(Browser.self) var browser
     @Environment(Library.self) var library
-    @Environment(\.pixelLength) var pixel
     let document: Document
     var inset: CGFloat = 13
     var divider = true
@@ -23,7 +31,12 @@ struct DocumentCell: View {
                 } else {
                     browser.preview = document.id
                 }
-            }.background(browser.preview == document.id ? Color(white: 0.95) : .white)
+            }
+            #if os(macOS)
+            .padding(.horizontal, 8)
+            .padding(.vertical, browser.grid ? 8 : 0)
+            .background(browser.preview == document.id ? WispStyle.surface : .clear, in: WispStyle.rectangle)
+            #endif
             .contextMenu {
                 if document.deleted != nil {
                     Button("Restore", systemImage: "arrow.uturn.backward") { library.change([document.id]) { $0.deleted = nil } }
@@ -44,7 +57,7 @@ struct DocumentCell: View {
                     Button("Delete", systemImage: "trash", role: .destructive) { library.change([document.id]) { $0.deleted = .now } }
                 }
             }
-            if divider && !browser.grid { WispStyle.separator.frame(height: pixel) }
+            if divider && !browser.grid { RowSeparator() }
         }
     }
 }
@@ -65,29 +78,42 @@ struct FolderMenu: View {
 struct FolderRow: View {
     let folder: Folder
     @Environment(Browser.self) var browser
-    @Environment(\.pixelLength) var pixel
     var body: some View {
         VStack(spacing: 0) {
             Button {
                 browser.go(.folders, folder: folder.id)
             } label: {
                 let layout = browser.grid ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) :
-                    AnyLayout(HStackLayout(spacing: 16))
+                    AnyLayout(HStackLayout(spacing: WispStyle.Space.thumbnailGap))
                 layout {
-                    Image(systemName: folder.icon).font(.system(size: 26)).frame(width: 44, height: 38)
-                    Text(folder.name).font(.headline).multilineTextAlignment(.leading)
+                    Image(systemName: folder.icon)
+                        .font(.system(size: browser.grid ? 36 : 21, weight: .medium))
+                        .frame(minWidth: 44, maxWidth: browser.grid ? .infinity : 44,
+                               minHeight: browser.grid ? 104 : 44)
+                        .background {
+                            if browser.grid { WispStyle.rectangle.fill(WispStyle.surface) }
+                            else { Circle().fill(WispStyle.surface) }
+                        }
+                        .accessibilityHidden(true)
+                    Text(folder.name).font(.headline).tracking(-0.2).multilineTextAlignment(.leading)
                     if !browser.grid {
                         Spacer()
                         if folder.favoriteOrder != nil { Image(systemName: "star.fill").font(.caption) }
-                        Image(systemName: "chevron.right").font(.caption)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                            .foregroundStyle(WispStyle.secondary).accessibilityHidden(true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12).contentShape(Rectangle())
+                .padding(.vertical, browser.grid ? 0 : 11)
+                #if os(macOS)
+                .padding(.horizontal, 8)
+                .padding(.vertical, browser.grid ? 8 : 0)
+                #endif
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain).contextMenu { FolderMenu(folder: folder) }
             .accessibilityIdentifier("folder." + folder.name)
-            if !browser.grid { WispStyle.separator.frame(height: pixel) }
+            if !browser.grid { RowSeparator() }
         }
     }
 }
@@ -105,7 +131,7 @@ struct FavoriteRows: View {
         let ids = ordered.sorted { $0.1 < $1.1 }.map(\.0)
         ForEach(Array(ids.enumerated()), id: \.element) { i, id in
             HStack {
-                if let doc = docs[id] { DocumentCell(document: doc) }
+                if let doc = docs[id] { DocumentCell(document: doc, divider: i + 1 < ids.count) }
                 else if let node = nodes[id] { FolderRow(folder: node) }
                 if !browser.grid && !browser.selecting && ids.count > 1 {
                     Menu {
@@ -113,7 +139,7 @@ struct FavoriteRows: View {
                         Button("Move down") { shift(ids, i, i + 1) }.disabled(i + 1 >= ids.count)
                         Button("Remove favorite") { library.favorite(id) }
                     } label: {
-                        Image(systemName: "line.3.horizontal").frame(width: 44, height: 44)
+                        MediaGlyph("line.3.horizontal")
                     }.plainMenu().accessibilityLabel("Reorder favorite")
                 }
             }
@@ -133,17 +159,17 @@ struct SelectionBar: View {
     @Environment(Browser.self) private var browser
     let ids: Set<UUID>
     var body: some View {
-        HStack {
+        HStack(spacing: 4) {
             if browser.destination == .trash {
                 Button("Restore") {
                     library.change(ids) { $0.deleted = nil }
                     browser.finishSelection()
                 }
-                Spacer()
-                Button("Delete forever") { browser.purging = ids }
+                Spacer(minLength: 0)
+                Button("Delete forever") { browser.purging = ids }.foregroundStyle(.red)
             } else {
                 Button("Move") { browser.show(.move(ids)) }
-                Spacer()
+                Spacer(minLength: 0)
                 Button("Merge") {
                     library.perform {
                         try await library.merge(ids)
@@ -151,30 +177,35 @@ struct SelectionBar: View {
                         browser.go(.home)
                     }
                 }.disabled(ids.count < 2)
-                Spacer()
+                Spacer(minLength: 0)
                 Button("Export") {
                     library.perform {
                         let item = try await library.exportSelection(ids)
                         browser.show(.transfer(item))
                     }
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 MediaIcon("Delete", "trash") {
                     library.change(ids) { $0.deleted = .now }
                     browser.finishSelection()
-                }
+                }.foregroundStyle(.red)
             }
         }
-        .font(.subheadline.weight(.medium)).buttonStyle(SelectionActionStyle())
-        .disabled(ids.isEmpty).padding(.horizontal, 12).frame(minHeight: 56).wispOutline().padding(.vertical, 10)
+        .font(.subheadline.weight(.semibold)).buttonStyle(SelectionActionStyle())
+        .disabled(ids.isEmpty)
+        .padding(.horizontal, 16).frame(minHeight: 56)
+        .background(WispStyle.surface, in: Capsule())
+        .padding(.vertical, 10)
     }
 }
 
 private struct SelectionActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.55 : 1)
+            .opacity(enabled ? (configuration.isPressed ? 0.55 : 1) : 0.42)
     }
 }

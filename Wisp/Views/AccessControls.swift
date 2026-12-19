@@ -1,18 +1,5 @@
 import SwiftUI
 
-struct AccessButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 17, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .foregroundStyle(enabled ? Color.white : Color(white: 0.45))
-            .background(enabled ? Color.black : Color(white: 0.91), in: Capsule())
-            .contentShape(Capsule())
-            .opacity(configuration.isPressed ? 0.75 : 1)
-    }
-}
-
 struct SetupOption: ToggleStyle {
     let symbol: String
     let detail: String
@@ -32,15 +19,13 @@ struct SetupOption: ToggleStyle {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading)
-                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 23)).foregroundStyle(configuration.isOn ? .black : Color(white: 0.67))
-                    .accessibilityHidden(true)
+                SelectionIndicator(selected: configuration.isOn)
             }
             .padding(16)
-            .background(configuration.isOn ? Color(white: 0.975) : .white, in: RoundedRectangle(cornerRadius: 18))
+            .background(configuration.isOn ? Color(white: 0.975) : .white, in: WispStyle.rectangle)
             .overlay {
-                RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(configuration.isOn ? .black : Color(white: 0.86), lineWidth: configuration.isOn ? 1.5 : 1)
+                WispStyle.rectangle
+                    .strokeBorder(configuration.isOn ? .black : WispStyle.separator, lineWidth: configuration.isOn ? 1.5 : 1)
             }
             .contentShape(Rectangle())
         }
@@ -101,7 +86,7 @@ struct PINPad: View {
             Text(verbatim: String(n))
                 .font(.system(size: compact ? 24 : 29, weight: .medium, design: .rounded))
                 .frame(width: size, height: size)
-                .background(Color(white: 0.955), in: Circle()).contentShape(Circle())
+                .background(WispStyle.surface, in: Circle()).contentShape(Circle())
         }
         .buttonStyle(.plain)
         .keyboardShortcut(KeyEquivalent(Character(String(n))), modifiers: [])
@@ -145,6 +130,6 @@ struct RecoveryKeyCard: View {
                 copied = false
             }
         }
-        .background(Color(white: 0.965), in: RoundedRectangle(cornerRadius: 20))
+        .background(WispStyle.surface, in: WispStyle.rectangle)
     }
 }

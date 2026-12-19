@@ -53,20 +53,29 @@ struct ScanWorkspace: View {
                     if !pages.isEmpty, pages.indices.contains(current) {
                         editor(pages[current])
                     } else {
-                        Text(instructions).foregroundStyle(WispStyle.secondary).fixedSize(horizontal: false, vertical: true)
+                        VStack(spacing: 16) {
+                            WispBadge(modeSymbol)
+                            Text(instructions).foregroundStyle(WispStyle.secondary)
+                                .multilineTextAlignment(.center).lineSpacing(3)
+                                .frame(maxWidth: 334).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
                     }
                     capture
-                    if pages.isEmpty { filingField }
+                    if pages.isEmpty { filingField.padding(.top, 8) }
                     if !pages.isEmpty {
                         Divider()
-                        if mode == .card && pages.count == 2 { Toggle("Both sides on one page", isOn: $combineSides) }
+                        if mode == .card && pages.count == 2 {
+                            Toggle("Both sides on one page", isOn: $combineSides).toggleStyle(CheckStyle())
+                        }
                         QualityControls(quality: $quality, limit: $limit)
                         Text("Saving keeps the unadjusted pages. Locking the vault discards unsaved scans.")
                             .font(.footnote).foregroundStyle(WispStyle.secondary)
                     }
                 }
                 .padding(.horizontal, WispStyle.Space.page)
-                .padding(.vertical, 14)
+                .padding(.top, 4).padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
             if !pages.isEmpty {
@@ -75,7 +84,7 @@ struct ScanWorkspace: View {
                 Button(action: save) {
                     Text(outputCount == 1 ? "Save 1 page" : "Save \(outputCount) pages").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(MediaButtonStyle(primary: true))
+                .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .disabled((mode == .card && pages.count > 2) || !InstructionField.isValid(filing))
                 .padding(.horizontal, WispStyle.Space.page)
@@ -83,7 +92,7 @@ struct ScanWorkspace: View {
             }
         }
         .disabled(task != nil)
-        .overlay { if task != nil { ProgressView().padding().wispOutline() } }
+        .overlay { if task != nil { ProgressView().padding().wispSurface() } }
         .interactiveDismissDisabled(!pages.isEmpty || removed != nil || task != nil)
         #if DEBUG && (os(macOS) || targetEnvironment(simulator))
         .onAppear {
@@ -134,6 +143,15 @@ struct ScanWorkspace: View {
         if !filing.trimmed.isEmpty { InstructionNotice() }
     }
 
+    private var modeSymbol: String {
+        switch mode {
+        case .document: "doc.viewfinder"
+        case .card: "person.text.rectangle"
+        case .receipt: "receipt"
+        case .multipage: "doc.on.doc"
+        }
+    }
+
     private var instructions: String {
         switch mode {
         case .document: "Capture a page or add images from Files. Check the edges and adjust the scan before saving."
@@ -152,12 +170,14 @@ struct ScanWorkspace: View {
     @ViewBuilder private var capture: some View {
         if mode == .card && pages.count > 2 {
             Text("ID cards have up to two sides. Remove extra pages or switch to Multipage.")
+                .foregroundStyle(.red)
         } else if mode != .card || pages.count < 2 {
             #if os(iOS)
             if DocumentCamera.supported {
                 Button { captureCamera(replacing: nil) } label: {
                     Label(captureLabel, systemImage: "viewfinder").frame(maxWidth: .infinity)
-                }.buttonStyle(MediaButtonStyle(primary: pages.isEmpty))
+                }.buttonStyle(WispButtonStyle(primary: pages.isEmpty))
+                    .controlSize(pages.isEmpty ? .large : .regular)
             } else if pages.isEmpty {
                 Text("The document camera is unavailable on this device.")
                     .font(.footnote).foregroundStyle(WispStyle.secondary)
@@ -176,10 +196,11 @@ struct ScanWorkspace: View {
                 Label("Add from Files", systemImage: "folder").frame(maxWidth: .infinity)
             }
             #if os(iOS)
-            .buttonStyle(MediaButtonStyle(primary: pages.isEmpty && !DocumentCamera.supported))
+            .buttonStyle(WispButtonStyle(primary: pages.isEmpty && !DocumentCamera.supported))
             #else
-            .buttonStyle(MediaButtonStyle())
+            .buttonStyle(WispButtonStyle(primary: pages.isEmpty))
             #endif
+            .controlSize(pages.isEmpty ? .large : .regular)
         }
     }
 
@@ -192,12 +213,14 @@ struct ScanWorkspace: View {
         if mode == .multipage && pages.count > 1 { overview }
         ScanPreview(page: page)
             .id(page.id)
+            .padding(10)
             .frame(maxWidth: .infinity)
             .frame(height: 246)
+            .background(WispStyle.surface, in: WispStyle.rectangle)
         if let alerts = warnings[page.id], !alerts.isEmpty {
             Label(alerts.map(\.rawValue).joined(separator: " · ") + ". Check this page before saving.",
                   systemImage: "exclamationmark.triangle")
-                .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
         }
         let others = pages.indices.filter { $0 != current && !(warnings[pages[$0].id] ?? []).isEmpty }
         if !others.isEmpty {
@@ -222,13 +245,13 @@ struct ScanWorkspace: View {
                 removed = (current, page, warnings.removeValue(forKey: page.id) ?? [])
                 pages.remove(at: current)
                 current = min(current, max(0, pages.count - 1))
-            }
+            }.foregroundStyle(.red)
         }
         let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         layout {
             #if os(iOS)
             if DocumentCamera.supported {
-                Button("Retake") { captureCamera(replacing: current) }.buttonStyle(MediaButtonStyle())
+                Button("Retake") { captureCamera(replacing: current) }.buttonStyle(WispButtonStyle())
             }
             #else
             continuityButton(replacing: current, title: "Retake")
@@ -237,7 +260,7 @@ struct ScanWorkspace: View {
             Button("Replace from Files") {
                 retake = current
                 showImporter = true
-            }.buttonStyle(.plain).font(.subheadline)
+            }.buttonStyle(.plain).font(.subheadline.weight(.semibold))
         }
         Divider()
         scanAdjustments
@@ -254,8 +277,14 @@ struct ScanWorkspace: View {
                             VStack(spacing: 4) {
                                 ScanPreview(page: page, maxSide: 150)
                                     .frame(width: 48, height: 60).padding(4)
-                                    .overlay(Rectangle().strokeBorder(lineWidth: current == index ? 2 : 0))
+                                    .background(WispStyle.surface, in: RoundedRectangle(cornerRadius: 9))
+                                    .overlay {
+                                        if current == index {
+                                            RoundedRectangle(cornerRadius: 9).strokeBorder(lineWidth: 1.5)
+                                        }
+                                    }
                                 Text("\(index + 1)").font(.caption.monospacedDigit())
+                                    .fontWeight(current == index ? .bold : .regular)
                             }
                         }
                         .buttonStyle(.plain)
@@ -302,9 +331,10 @@ struct ScanWorkspace: View {
     private func adjustment(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text(title)
+                Text(title).fontWeight(.medium)
                 Spacer()
                 Text(value.wrappedValue, format: .number.precision(.fractionLength(2))).monospacedDigit()
+                    .foregroundStyle(WispStyle.secondary)
             }.font(.subheadline)
             Slider(value: value, in: range, step: 0.01).accessibilityLabel(title)
         }
@@ -327,8 +357,8 @@ struct ScanWorkspace: View {
             retake = index
             showImporter = true
         }
-        .frame(minWidth: 110, maxWidth: .infinity, minHeight: WispStyle.minimumTap)
-        .wispOutline()
+        .frame(minWidth: 110, maxWidth: .infinity, minHeight: pages.isEmpty ? 54 : WispStyle.minimumTap)
+        .background(WispStyle.surface, in: Capsule())
     }
     #endif
 
@@ -475,19 +505,23 @@ private struct CropScan: View {
     var body: some View {
         MediaPanel(title: "Crop page", close: { dismiss() }) {
             Text("Drag around the part to keep.").font(.subheadline)
+                .foregroundStyle(WispStyle.secondary)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(8)
             if let image {
                 RegionCanvas(image: image, regions: selection.map { [$0] } ?? [], cropping: true) { selection = $0 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(WispStyle.surface)
             } else if failed { Text("This page cannot be previewed.") }
             else { ProgressView() }
-            Button("Crop") {
+            Button {
                 if let selection { commit(selection); dismiss() }
+            } label: {
+                Text("Crop").frame(maxWidth: .infinity)
             }
-            .buttonStyle(MediaButtonStyle(primary: true))
+            .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .disabled(selection == nil)
-            .padding()
+            .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
         }
         .task {
             do { image = try await MediaWork.run { try page.preview(maxSide: 2200) } }

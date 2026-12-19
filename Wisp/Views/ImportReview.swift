@@ -91,32 +91,32 @@ struct ImportReview: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if multiple {
-                        Text("All documents").font(.headline)
+                        Text("All documents").font(.title3.bold()).tracking(-0.35)
+                            .accessibilityAddTraits(.isHeader)
                     } else {
                         fileLabel(0)
                     }
                     if let folder = request.folder {
-                        Label(library.state.path(folder), systemImage: "folder").font(.subheadline)
+                        Label(library.state.path(folder), systemImage: "folder")
+                            .font(.subheadline).foregroundStyle(WispStyle.secondary)
                     }
                     InstructionField(text: $batch, identifier: "instructions.batch")
                     InstructionNotice()
                     if multiple {
-                        Divider().padding(.vertical, 4)
-                        Text("Individual documents").font(.headline)
+                        SectionHeading("Individual documents")
                         Text("Choose a document to replace the batch instructions for that item.")
                             .font(.subheadline).foregroundStyle(WispStyle.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                         ForEach(request.names.indices, id: \.self) { index in
                             row(index)
-                            Divider()
                         }
                     }
                 }
-                .padding(WispStyle.Space.page)
+                .padding(.horizontal, WispStyle.Space.page)
+                .padding(.top, 4).padding(.bottom, 20)
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
-            Divider()
             Button {
                 let shared = batch.trimmed
                 let instructions = request.names.indices.map { index in
@@ -129,7 +129,7 @@ struct ImportReview: View {
                 Text(multiple ? "Import \(request.names.count) documents" : "Import document")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(MediaButtonStyle(primary: true))
+            .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
             .disabled(!valid)
             .accessibilityIdentifier("import.confirm")
             .padding(.horizontal, WispStyle.Space.page)
@@ -146,9 +146,12 @@ struct ImportReview: View {
                 ImportPhoto(item: request.photos[index])
             } else {
                 Image(systemName: request.photos.isEmpty ? "doc" : "photo")
-                    .frame(width: 22).accessibilityHidden(true)
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(width: 38, height: 38)
+                    .background(multiple ? WispStyle.paper : WispStyle.surface, in: Circle())
+                    .accessibilityHidden(true)
             }
-            Text(request.names[index]).font(.body.weight(.medium))
+            Text(request.names[index]).font(.body.weight(.semibold))
                 .multilineTextAlignment(.leading).lineLimit(2).truncationMode(.middle)
                 .privacySensitive()
         }
@@ -163,13 +166,17 @@ struct ImportReview: View {
                 fileLabel(index)
                 Spacer()
                 if !InstructionField.isValid(value) {
-                    Text("Too long").font(.caption.bold())
+                    Text("Too long").font(.caption.bold()).foregroundStyle(.red)
                 } else if !value.trimmed.isEmpty {
-                    Text("Custom").font(.caption.weight(.medium))
+                    Text("Custom").font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(WispStyle.paper, in: Capsule())
                 }
                 Image(systemName: expanded == index ? "chevron.up" : "chevron.down").font(.caption.bold())
+                    .foregroundStyle(WispStyle.secondary).accessibilityHidden(true)
             }
-            .frame(minHeight: WispStyle.minimumTap).contentShape(Rectangle())
+            .padding(.vertical, 10).padding(.leading, 10).padding(.trailing, 16)
+            .frame(minHeight: WispStyle.minimumTap).wispSurface()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("import.item.\(index)")
@@ -195,6 +202,7 @@ private struct ImportPhoto: View {
             } else { Image(systemName: "photo") }
         }
         .frame(width: 46, height: 52)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityHidden(true)
         .task {
             guard let data = try? await item.loadTransferable(type: Data.self), !Task.isCancelled else { return }

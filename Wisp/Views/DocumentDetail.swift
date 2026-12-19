@@ -27,12 +27,16 @@ struct DocumentDetail: View {
         if let doc = library.state.document(id) {
             VStack(alignment: .leading, spacing: 0) {
                 toolbar(doc)
-                Divider()
                 if doc.needsReview && doc.deleted == nil { review(doc) }
-                if let progress { Text(progress).font(.callout).padding(.horizontal) }
+                if let progress {
+                    HStack(spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        Text(progress).font(.callout).foregroundStyle(WispStyle.secondary)
+                    }.padding(.horizontal, WispStyle.Space.page).padding(.bottom, 10)
+                }
                 preview(doc)
             }
-            .foregroundStyle(.black).background(.white).tint(.black).preferredColorScheme(.light)
+            .foregroundStyle(WispStyle.ink).background(WispStyle.paper).tint(WispStyle.ink).preferredColorScheme(.light)
             .task(id: doc.current?.id) { await load(doc) }
             .task {
                 if doc.deleted == nil {
@@ -81,7 +85,9 @@ struct DocumentDetail: View {
     private func toolbar(_ doc: Document) -> some View {
         HStack(spacing: 0) {
             MediaIcon("Close", embedded ? "xmark" : "chevron.left") { close() }
-            Text(doc.title).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Text(doc.title).font(.headline.bold()).tracking(-0.4).lineLimit(2).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8).accessibilityAddTraits(.isHeader)
             if doc.deleted == nil {
                 MediaIcon("Edit details", "pencil") { edit = true }
                 MediaIcon("Share document", "square.and.arrow.up") {
@@ -125,38 +131,29 @@ struct DocumentDetail: View {
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.title3.bold()).frame(width: 44, height: 44).contentShape(Rectangle())
+                MediaGlyph("ellipsis")
             }.plainMenu().accessibilityLabel("Document actions")
-        }.padding(.horizontal, 8).padding(.vertical, 6)
+        }.padding(.horizontal, 12).padding(.vertical, 8)
     }
 
     private func review(_ doc: Document) -> some View {
-        Button {
+        let title = doc.similarID != nil
+            ? "Review possible duplicate"
+            : doc.problem ?? (doc.filingRequest == nil ? "Review document details" : "Filing instructions pending")
+        return ActionRow(title, doc.similarID == nil ? "exclamationmark.circle" : "doc.on.doc") {
             if doc.similarID != nil { comparing = true }
             else { edit = true }
-        } label: {
-            HStack {
-                Text(doc.similarID == nil ? (doc.problem ?? (doc.filingRequest == nil ? "Review document details" : "Filing instructions pending")) : "Review possible duplicate")
-                    .font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: "chevron.right")
-            }.padding(.horizontal, 18).frame(minHeight: 44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 10)
     }
 
     @ViewBuilder private func preview(_ doc: Document) -> some View {
         if requiresPassword {
-            VStack(spacing: 14) {
-                Text("Password-protected PDF").font(.headline)
-                SecureField("Document password", text: $password).wispField()
-                Text("After opening, recognized text and the preview thumbnail can be available inside the unlocked vault without this password.").font(.footnote)
-                if let previewError { Text(previewError).font(.callout) }
-                Button("Open document") {
-                    Task { await load(doc, with: password) }
-                }.buttonStyle(MediaButtonStyle(primary: true))
-            }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
+            passwordForm(doc)
         } else if let previewError {
-            Text(previewError).frame(maxWidth: .infinity, maxHeight: .infinity).padding()
+            Text(previewError).foregroundStyle(WispStyle.secondary).multilineTextAlignment(.center)
+                .lineSpacing(3).frame(maxWidth: 390).padding(WispStyle.Space.page)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let source, let current = doc.current, current.id == sourceVersion {
             if doc.deleted == nil {
                 MediaViewer(data: source, password: password, quality: library.preferences.quality,
@@ -173,6 +170,33 @@ struct DocumentDetail: View {
                 Text(doc.pages.joined(separator: "\n\n")).textSelection(.enabled).padding()
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+    }
+
+    private func passwordForm(_ doc: Document) -> some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 18) {
+                    WispBadge("lock.fill")
+                    Text("Password-protected PDF").font(.title.bold()).tracking(-0.8)
+                        .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                    SecureField("Document password", text: $password).privacySensitive().wispField()
+                    Text("After opening, recognized text and the preview thumbnail can be available inside the unlocked vault without this password.")
+                        .font(.subheadline).foregroundStyle(WispStyle.secondary)
+                        .lineSpacing(3).multilineTextAlignment(.center)
+                    if let previewError { Text(previewError).font(.callout).foregroundStyle(.red) }
+                    Button {
+                        Task { await load(doc, with: password) }
+                    } label: {
+                        Text("Open document").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+                }
+                .frame(maxWidth: 390).padding(WispStyle.Space.page)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+        }
     }
 
     private func isMedia(_ ext: String) -> Bool { ext == "pdf" || UTType(filenameExtension: ext)?.conforms(to: .image) == true }
@@ -267,11 +291,11 @@ private struct TextPanel: View {
         FormPanel(title: "Recognized text") {
             ForEach(Array(pages.enumerated()), id: \.offset) { i, page in
                 if pages.count > 1 { SectionHeading("Page \(i + 1)") }
-                Text(page).textSelection(.enabled)
+                Text(page).lineSpacing(4).textSelection(.enabled)
                 if !page.isEmpty {
-                    Button("Copy text") {
+                    Button("Copy text", systemImage: "doc.on.doc") {
                         PrivateClipboard.copy(page)
-                    }.buttonStyle(MediaButtonStyle())
+                    }.buttonStyle(WispButtonStyle())
                 }
             }
         }
@@ -287,8 +311,11 @@ private struct VersionsView: View {
     var body: some View {
         FormPanel(title: "Version history") {
             ForEach(Array(document.versions.enumerated().reversed()), id: \.offset) { i, file in
-                Text(i == 0 ? "Original" : "Version \(i + 1)").font(.headline)
-                Text(file.date.formatted() + " · " + ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(i == 0 ? "Original" : "Version \(i + 1)").font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(file.date.formatted() + " · " + ByteCountFormatter.string(fromByteCount: Int64(file.byteCount), countStyle: .file))
+                        .font(.subheadline).foregroundStyle(WispStyle.secondary)
+                }
                 HStack {
                     Button("Export") {
                         Task {
@@ -311,10 +338,10 @@ private struct VersionsView: View {
                             }
                         }
                     }
-                }.buttonStyle(MediaButtonStyle())
-                Divider()
+                }.buttonStyle(WispButtonStyle())
+                if i > 0 { Divider().padding(.vertical, 4) }
             }
-            if let issue { Text(issue) }
+            if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
         }.sheet(item: $item) { TransferPanel(item: $0) }
     }
 }
@@ -330,16 +357,18 @@ private struct Comparison: View {
         FormPanel(title: "Compare documents") {
             if let existing = library.state.active.first(where: { $0.id == document.similarID }) {
                 Text(document.hash == existing.hash ? "These files match byte for byte." : "These documents may be related.")
+                    .foregroundStyle(WispStyle.secondary)
                 summary("Existing", existing)
                 summary("Imported", document)
                 ActionRow("Keep both", "doc.on.doc") { resolve(.both, existing) }
                 ActionRow("Keep existing", "checkmark") { resolve(.existing, existing) }
                 ActionRow("Replace with new version", "arrow.triangle.2.circlepath") { resolve(.replace, existing) }
-                Text("Keeping the existing document or replacing it moves the extra copy to Recently Deleted. Replacement preserves the previous versions.").font(.footnote)
+                Text("Keeping the existing document or replacing it moves the extra copy to Recently Deleted. Replacement preserves the previous versions.")
+                    .font(.footnote).lineSpacing(3).foregroundStyle(WispStyle.secondary)
             } else {
-                Button("Keep this document") { resolve(.both, document) }.buttonStyle(MediaButtonStyle())
+                Button("Keep this document") { resolve(.both, document) }.buttonStyle(WispButtonStyle())
             }
-            if let error { Text(error) }
+            if let error { Text(error).font(.callout).foregroundStyle(.red) }
         }
     }
 
@@ -372,13 +401,17 @@ private struct Comparison: View {
     }
     private func summary(_ name: String, _ doc: Document) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionHeading(name)
-            Text(doc.title).bold()
-            Text(doc.folder + " · " + doc.created.formatted())
-            if let bytes = doc.current?.byteCount { Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) }
+            Text(name).font(.subheadline.weight(.medium)).foregroundStyle(WispStyle.secondary)
+            Text(doc.title).font(.title3.bold()).tracking(-0.5).accessibilityAddTraits(.isHeader)
+            Text(doc.folder + " · " + doc.created.formatted()).font(.subheadline)
+            if let bytes = doc.current?.byteCount {
+                Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                    .font(.subheadline).foregroundStyle(WispStyle.secondary)
+            }
             if !doc.pages.isEmpty {
                 DisclosureGroup("Text") { Text(doc.pages.joined(separator: "\n\n")).textSelection(.enabled) }
             }
         }
+        .wispCard()
     }
 }

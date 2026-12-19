@@ -8,13 +8,16 @@ struct SettingsView: View {
 
     var body: some View {
         FormPanel(title: "Settings") {
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 ForEach(SettingsSection.allCases) { item in
                     ActionRow(item.rawValue, item.icon) { section = item }
-                    Divider()
                 }
             }
-            ActionRow("Lock Wisp", "lock") { library.lock() }
+            Button { library.lock() } label: {
+                Label("Lock Wisp", systemImage: "lock.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+            .padding(.top, 8)
             if let notice = library.notice { settingsNote(notice) }
         }
         .sheet(item: $section) { item in
@@ -94,8 +97,9 @@ private struct SettingsDetail: View {
                         }
                     }
                 }
-                .padding(.horizontal, 22).padding(.vertical, 8)
-                .background(.white).overlay(alignment: .top) { Divider() }
+                .wispCard()
+                .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 8)
+                .background(WispStyle.paper)
             }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: fileAction == .verify ? [.data] : [.folder]) { result in
@@ -140,19 +144,16 @@ private struct SettingsDetail: View {
 
     @ViewBuilder private var security: some View {
         Toggle("Use biometrics when available", isOn: preference(\.biometrics))
-        settingsNote("Your device passcode or password is available if biometric authentication fails.")
+            .toggleStyle(SetupOption(symbol: "faceid", detail: "Your device passcode or password is available if biometric authentication fails."))
         HStack {
-            Text("Lock after inactivity")
+            Text("Lock after inactivity").fontWeight(.medium)
             Spacer()
             Menu {
                 ForEach([1, 2, 5, 10, 15, 30], id: \.self) { minutes in
                     Button(interval(minutes)) { change { $0.lockMinutes = minutes } }
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Text(interval(library.preferences.lockMinutes)).fontWeight(.medium)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption.bold())
-                }.frame(minHeight: WispStyle.minimumTap).contentShape(Rectangle())
+                MenuValue(interval(library.preferences.lockMinutes))
             }
             .plainMenu()
             .accessibilityLabel("Lock after inactivity")
@@ -167,12 +168,17 @@ private struct SettingsDetail: View {
     }
 
     @ViewBuilder private var storage: some View {
-        HStack {
-            Text("Local vault")
+        HStack(spacing: 12) {
+            Label("Local vault", systemImage: "internaldrive")
+                .font(.body.weight(.semibold))
             Spacer()
-            if let bytes { Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).fontWeight(.medium) }
+            if let bytes {
+                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                    .font(.title2.bold()).tracking(-0.5)
+            }
             else { ProgressView().controlSize(.small) }
         }
+        .wispCard()
         ActionRow("Check vault integrity", "checkmark.shield") {
             perform("Checking encrypted files…") {
                 try await library.vault.verifyIntegrity()
@@ -211,7 +217,10 @@ private struct SettingsDetail: View {
     }
 
     @ViewBuilder private var recovery: some View {
-        ActionRow("Create encrypted backup", "archivebox") { pick(.backup) }
+        Button { pick(.backup) } label: {
+            Label("Create encrypted backup", systemImage: "archivebox").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
         settingsNote("Choose a folder outside Wisp. Backups include your library, original files, previous versions and Recently Deleted.")
         SectionHeading("Verify your key or backup")
         SecureField("Recovery key", text: $key)
@@ -231,7 +240,6 @@ private struct SettingsDetail: View {
             ActionRow("Check a backup file", "checkmark.seal") { pick(.verify) }
         }
         .disabled(key.trimmed.isEmpty)
-        Divider()
         SectionHeading("Recover your library")
         settingsNote("Keep the key offline, separate from your backup. Wisp can’t recover a lost key.")
         settingsNote("If this device loses access, choose Use recovery key on the lock screen. To restore on a fresh installation, choose Restore encrypted backup before creating a vault. Select the .wisp file and enter its key.")
@@ -240,6 +248,7 @@ private struct SettingsDetail: View {
 
     @ViewBuilder private var organization: some View {
         Toggle("Organize with the on-device model", isOn: preference(\.localModel))
+            .toggleStyle(SetupOption(symbol: "folder", detail: "Help name and file documents on this device."))
         if library.preferences.localModel && modelAvailable == false {
             settingsNote("The model is unavailable. Wisp uses local rules and can retry when the model is ready.")
         }
@@ -357,12 +366,19 @@ private struct SettingsDetail: View {
         }
         ActionRow("Export unencrypted ZIP", "square.and.arrow.up") { confirmExport = true }
             .disabled(includeDeleted ? library.state.documents.isEmpty : library.state.active.isEmpty)
-        Divider()
-        SectionHeading("About Wisp")
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        if let version, let build { Text("Version \(version) (\(build))") }
-        settingsNote("Your documents are organized on this device. For a restorable copy of the entire vault, choose Backup & recovery.")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                WispMark().frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("About Wisp").font(.title3.bold()).tracking(-0.5).accessibilityAddTraits(.isHeader)
+                    if let version, let build { settingsNote("Version \(version) (\(build))") }
+                }
+            }
+            settingsNote("Your documents are organized on this device. For a restorable copy of the entire vault, choose Backup & recovery.")
+        }
+        .wispCard().padding(.top, 14)
     }
 
     private func pick(_ action: FileAction) {
@@ -464,5 +480,5 @@ private struct SettingsDetail: View {
 
 private func settingsNote(_ text: String) -> some View {
     Text(text).font(.subheadline).foregroundStyle(WispStyle.secondary)
-        .fixedSize(horizontal: false, vertical: true)
+        .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
 }

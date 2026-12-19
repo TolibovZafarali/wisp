@@ -28,8 +28,9 @@ private struct Page {
     private let ink = GraphicsContext.Shading.color(WispStyle.ink)
 
     func outline() {
-        let sheet = Path(roundedRect: CGRect(x: 0.5, y: 0.5, width: 43, height: 55), cornerRadius: 2)
-        context.stroke(sheet, with: ink, lineWidth: 1)
+        let sheet = Path(roundedRect: CGRect(x: 0.5, y: 0.5, width: 43, height: 55), cornerRadius: 4)
+        context.fill(sheet, with: .color(WispStyle.paper))
+        context.stroke(sheet, with: .color(WispStyle.separator), lineWidth: 1)
     }
 
     func insurance() {
@@ -109,6 +110,8 @@ private struct Page {
     }
 
     private func line(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, weight: CGFloat = 1) {
-        context.fill(Path(CGRect(x: x, y: y, width: width, height: weight)), with: ink)
+        let bar = CGRect(x: x, y: y, width: width, height: weight)
+        context.fill(Path(roundedRect: bar, cornerRadius: min(width, weight) / 2),
+                     with: weight > 1 ? ink : .color(WispStyle.secondary))
     }
 }

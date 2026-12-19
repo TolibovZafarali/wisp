@@ -1,11 +1,6 @@
 import SwiftUI
 
-enum WispStyle {
-    static let paper = Color.white
-    static let ink = Color.black
-    static let secondary = Color(white: 0.31)
-    static let separator = Color(white: 0.78)
-
+extension WispStyle {
     enum Typography {
         static let title: CGFloat = 40
         static let document: CGFloat = 18
@@ -33,7 +28,6 @@ enum WispStyle {
     }
 
     enum Icon {
-        static let menu: CGFloat = 24
         static let search: CGFloat = 20
         static let document = CGSize(width: 44, height: 56)
         static let tab: CGFloat = 23
@@ -43,20 +37,24 @@ enum WispStyle {
     static let minimumTap: CGFloat = 44
     static let fieldHeight: CGFloat = 52
     static let barHeight: CGFloat = 68
-    static let radius: CGFloat = 7
-    static let outline: CGFloat = 1.25
-
-    static var rectangle: RoundedRectangle {
-        RoundedRectangle(cornerRadius: radius, style: .circular)
-    }
 }
 
 extension View {
-    func wispOutline() -> some View {
-        background(WispStyle.paper, in: WispStyle.rectangle)
-            .overlay {
-                WispStyle.rectangle.strokeBorder(WispStyle.ink, lineWidth: WispStyle.outline)
-                    .allowsHitTesting(false)
-            }
+    func wispCard() -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .wispSurface()
+    }
+}
+
+struct WispBadge: View {
+    let symbol: String
+    init(_ symbol: String) { self.symbol = symbol }
+
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 28, weight: .medium))
+            .frame(width: 72, height: 72)
+            .background(WispStyle.surface, in: Circle())
+            .accessibilityHidden(true)
     }
 }

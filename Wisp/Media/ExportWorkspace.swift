@@ -63,18 +63,14 @@ struct ExportWorkspace: View {
                 VStack(alignment: .leading, spacing: 12) {
                     MediaPicker(title: "Format", value: $export.format)
                     Divider()
-                    Text("Pages").font(.headline)
-                    TextField("All pages", text: $export.selection)
-                        .textFieldStyle(.plain)
-                        .autocorrectionDisabled()
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: WispStyle.minimumTap).wispOutline()
-                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout())
+                    Text("Pages").font(.body.weight(.medium))
+                    TextField("All pages", text: $export.selection).wispField()
+                    let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
                     layout {
                         Button("All \(pageCount)") { export.selection = "" }
                         if !textSize.isAccessibilitySize { Spacer() }
                         Button("Current page (\(startPage + 1))") { export.selection = String(startPage + 1) }
-                    }.font(.subheadline.weight(.medium)).buttonStyle(.plain)
+                    }.buttonStyle(WispButtonStyle())
                     Text("For a selection, enter numbers or ranges, such as 1, 3-5.")
                         .font(.footnote).foregroundStyle(WispStyle.secondary)
                     if export.format != .pdf {
@@ -96,10 +92,11 @@ struct ExportWorkspace: View {
                         Label(maskCount == 0 ? "Redact sensitive areas" : "Review redactions (\(maskCount))",
                               systemImage: "rectangle.fill")
                             .frame(maxWidth: .infinity)
-                    }.buttonStyle(MediaButtonStyle())
+                    }.buttonStyle(WispButtonStyle())
                     notices
                 }
-                .padding(WispStyle.Space.page)
+                .padding(.horizontal, WispStyle.Space.page)
+                .padding(.top, 4).padding(.bottom, 24)
                 .disabled(task != nil)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -108,14 +105,14 @@ struct ExportWorkspace: View {
                 HStack {
                     ProgressView("Preparing copy")
                     Spacer()
-                    Button("Cancel") { task.cancel() }.buttonStyle(MediaButtonStyle())
+                    Button("Cancel") { task.cancel() }.buttonStyle(WispButtonStyle())
                 }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding()
             } else {
                 Button(action: prepare) { Text("Review copy").frame(maxWidth: .infinity) }
-                    .buttonStyle(MediaButtonStyle(primary: true))
+                    .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .disabled(pageCount == 0 || (requiresRedaction && maskCount == 0))
-                    .padding()
+                    .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
             }
         }
     }
@@ -157,13 +154,17 @@ struct ExportWorkspace: View {
     private func review(_ copy: PDFOutput) -> some View {
         MediaPanel(title: "Review copy", close: { result = nil }) {
             HStack {
-                Text(copy.ext.uppercased()).fontWeight(.semibold)
+                Text(copy.ext.uppercased()).font(.subheadline.bold())
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(WispStyle.surface, in: Capsule())
                 Spacer()
-                Text(copy.size).monospacedDigit()
-            }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal).padding(.vertical, 10)
+                Text(copy.size).monospacedDigit().foregroundStyle(WispStyle.secondary)
+            }.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .padding(.horizontal, WispStyle.Space.page).padding(.bottom, 12)
             if maskCount > 0 {
                 Text(maskCount == 1 ? "Check the covered area before sharing." : "Check all \(maskCount) covered areas before sharing.")
-                    .font(.footnote).dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.bottom, 8)
+                    .font(.footnote.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .padding(.horizontal).padding(.bottom, 8)
             }
             if copy.ext == "pdf" {
                 PDFReader(data: copy.data, current: $previewPage) { EmptyView() }
@@ -181,10 +182,10 @@ struct ExportWorkspace: View {
             }
             Divider()
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    Button("Options") { result = nil }.buttonStyle(.plain)
-                    Button("Save") { finish(copy, false) }.buttonStyle(MediaButtonStyle())
-                    Button("Share") { finish(copy, true) }.buttonStyle(MediaButtonStyle(primary: true))
+                HStack(spacing: 10) {
+                    Button("Options") { result = nil }.buttonStyle(WispButtonStyle())
+                    Button("Save") { finish(copy, false) }.buttonStyle(WispButtonStyle())
+                    Button("Share") { finish(copy, true) }.buttonStyle(WispButtonStyle(primary: true))
                 }.fixedSize(horizontal: true, vertical: false)
                 HStack(spacing: 28) {
                     MediaIcon("Options", "slider.horizontal.3") { result = nil }
@@ -208,6 +209,7 @@ private struct OutputImage: View {
             else { ProgressView() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WispStyle.surface)
         .task {
             do {
                 image = try await MediaWork.run { [data] in
@@ -233,6 +235,7 @@ private struct RedactionEditor: View {
         MediaPanel(title: "Redact", close: done) {
             Text(pan ? "Pan to the area, then choose Draw." : "Drag over private details, leaving a margin.")
                 .font(.subheadline).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .foregroundStyle(WispStyle.secondary)
                 .padding(.horizontal).padding(.vertical, 8)
             HStack(spacing: 0) {
                 PageStep(index: $current, count: count)
@@ -243,23 +246,25 @@ private struct RedactionEditor: View {
                 }.disabled(zoom == 1)
                 MediaIcon("Zoom in", "plus.magnifyingglass") { zoom += 1; pan = true }.disabled(zoom >= 5)
                 Button(pan ? "Draw" : "Pan") { pan.toggle() }
-                    .buttonStyle(.plain).frame(minWidth: 52, minHeight: 44).disabled(zoom == 1)
-            }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, 8)
+                    .buttonStyle(.plain).font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 52, minHeight: 44).disabled(zoom == 1)
+            }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal, 8).padding(.bottom, 6)
             RedactionPage(data: data, password: password, page: current, zoom: zoom, pan: pan, regions: $regions)
                 .id(current)
+                .background(WispStyle.surface)
             Divider()
             HStack {
                 Button("Undo mark") {
                     _ = regions[current]?.popLast()
                     if regions[current]?.isEmpty == true { regions.removeValue(forKey: current) }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(WispButtonStyle())
                 .disabled(regions[current, default: []].isEmpty)
                 Spacer()
-                Button("Done", action: done).buttonStyle(MediaButtonStyle(primary: true))
+                Button("Done", action: done).buttonStyle(WispButtonStyle(primary: true))
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .padding(10)
+            .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
         }
         .onChange(of: current) { zoom = 1; pan = false }
     }

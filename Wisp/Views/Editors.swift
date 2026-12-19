@@ -14,12 +14,7 @@ struct FolderChoice: View {
                 Button(library.state.path(folder.id)) { selection = folder.id }
             }
         } label: {
-            HStack {
-                Text(label).foregroundStyle(WispStyle.secondary)
-                Spacer()
-                Text(selection == nil ? root : library.state.path(selection)).multilineTextAlignment(.trailing)
-                Image(systemName: "chevron.up.chevron.down").font(.caption)
-            }.frame(minHeight: 44).contentShape(Rectangle())
+            ChoiceLabel(title: label, value: selection == nil ? root : library.state.path(selection))
         }.plainMenu()
     }
 
@@ -28,6 +23,23 @@ struct FolderChoice: View {
         return library.folders.filter { folder in
             excluding == nil || !library.lineage(folder.id).contains { $0.id == excluding }
         }.sorted { library.path($0.id).localizedStandardCompare(library.path($1.id)) == .orderedAscending }
+    }
+}
+
+private struct ChoiceLabel: View {
+    let title: String
+    let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        let stacked = textSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+        layout {
+            Text(title).font(.body.weight(.medium)).layoutPriority(1)
+            if !stacked { Spacer() }
+            MenuValue(value)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
 }
 
@@ -43,17 +55,13 @@ struct FolderEditor: View {
             LabeledField("Folder name", $folder.name)
             FolderChoice(label: "Location", selection: $folder.parent, excluding: folder.id, root: "Folders")
             SectionHeading("Icon")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44))]) {
-                ForEach(icons, id: \.self) { icon in
-                    Button { folder.icon = icon } label: {
-                        Image(systemName: icon).frame(width: 44, height: 44)
-                            .foregroundStyle(folder.icon == icon ? .white : .black)
-                            .background(folder.icon == icon ? .black : .white, in: WispStyle.rectangle)
-                    }.buttonStyle(.plain)
-                }
+            ViewThatFits(in: .horizontal) {
+                iconGrid(columns: 8)
+                iconGrid(columns: 4)
             }
-            if let issue { Text(issue).font(.callout) }
-            Button("Save folder") {
+            .frame(maxWidth: .infinity)
+            if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
+            Button {
                 Task {
                     do {
                         try await library.update { state in
@@ -64,7 +72,32 @@ struct FolderEditor: View {
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 }
-            }.buttonStyle(MediaButtonStyle(primary: true)).disabled(folder.name.trimmed.isEmpty)
+            } label: {
+                Text("Save folder").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+            .disabled(folder.name.trimmed.isEmpty)
+        }
+    }
+
+    private func iconGrid(columns: Int) -> some View {
+        Grid(horizontalSpacing: columns == 8 ? 5 : 20, verticalSpacing: 10) {
+            ForEach(Array(stride(from: 0, to: icons.count, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(icons.dropFirst(start).prefix(columns), id: \.self) { icon in
+                        let selected = icon == folder.icon
+                        Button { folder.icon = icon } label: {
+                            Image(systemName: icon).font(.system(size: 19, weight: .medium))
+                                .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap)
+                                .foregroundStyle(selected ? WispStyle.paper : WispStyle.ink)
+                                .background(selected ? WispStyle.ink : WispStyle.surface, in: Circle())
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
         }
     }
 }
@@ -79,7 +112,7 @@ struct MovePanel: View {
     var body: some View {
         FormPanel(title: "Move documents") {
             FolderChoice(label: "Destination", selection: $selection)
-            Button("Move here") {
+            Button {
                 Task {
                     do {
                         try await library.move(ids, to: selection)
@@ -87,9 +120,15 @@ struct MovePanel: View {
                         dismiss()
                     } catch { issue = error.localizedDescription }
                 }
-            }.buttonStyle(MediaButtonStyle(primary: true))
-            if let issue { Text(issue) }
+            } label: {
+                Text("Move here").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+            if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
         }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
     }
 }
 
@@ -106,11 +145,13 @@ struct FilterPanel: View {
             choices("Owner", value: $nav.filters.owner, values: library.state.active.map(\.metadata.owner))
             choices("Type", value: $nav.filters.type, values: library.state.active.map(\.metadata.type))
             Toggle("Favorites only", isOn: $nav.filters.favorite)
-            HStack {
-                Button("Reset") { nav.filters = Filters() }.buttonStyle(MediaButtonStyle())
-                Spacer()
-                Button("Show results") { dismiss() }.buttonStyle(MediaButtonStyle(primary: true))
+            HStack(spacing: 12) {
+                Button("Reset") { nav.filters = Filters() }.buttonStyle(WispButtonStyle())
+                Button { dismiss() } label: {
+                    Text("Show results").frame(maxWidth: .infinity)
+                }.buttonStyle(WispButtonStyle(primary: true))
             }
+            .controlSize(.large)
         }
     }
 
@@ -121,12 +162,7 @@ struct FilterPanel: View {
                 Button(item) { value.wrappedValue = item }
             }
         } label: {
-            HStack {
-                Text(name)
-                Spacer()
-                Text(value.wrappedValue.isEmpty ? "All" : value.wrappedValue)
-                Image(systemName: "chevron.up.chevron.down").font(.caption)
-            }.frame(minHeight: 44).contentShape(Rectangle())
+            ChoiceLabel(title: name, value: value.wrappedValue.isEmpty ? "All" : value.wrappedValue)
         }.plainMenu()
     }
 }
@@ -154,7 +190,7 @@ struct DetailsEditor: View {
         FormPanel(title: "Document details") {
             if document.filingRequest != nil {
                 Text("Filing instructions are pending. Saving details replaces them with your changes.")
-                    .font(.callout).foregroundStyle(WispStyle.secondary)
+                    .font(.callout).foregroundStyle(WispStyle.secondary).wispCard()
             }
             LabeledField("Title", $document.title)
             FolderChoice(label: "Folder", selection: $document.folderID)
@@ -169,13 +205,15 @@ struct DetailsEditor: View {
             }
             LabeledField("Organization", $document.metadata.organization)
             LabeledField("Issuing authority", $document.metadata.authority)
+            SectionHeading("Search details")
             LabeledField("Tags", list($document.metadata.tags))
             LabeledField("Keywords", list($document.metadata.keywords))
             LabeledField("Vehicle", $document.metadata.vehicle)
             LabeledField("Property", $document.metadata.property)
             LabeledField("Description", $document.metadata.summary)
+            SectionHeading("Dates & reminders")
             HStack {
-                Text("Year")
+                Text("Year").fontWeight(.medium)
                 Spacer()
                 TextField("Year", value: $document.metadata.year, format: .number.grouping(.never))
                     .wispField().frame(maxWidth: 130)
@@ -183,7 +221,8 @@ struct DetailsEditor: View {
             date("Issue date", value: $document.metadata.issueDate)
             date("Expiration date", value: $document.metadata.expirationDate)
             if document.metadata.expirationNeedsConfirmation {
-                Text("Check the printed expiration date before saving.").font(.callout)
+                Label("Check the printed expiration date before saving.", systemImage: "exclamationmark.circle")
+                    .font(.callout).wispCard()
             }
             if document.metadata.expirationDate != nil || document.reminderDays?.isEmpty == false {
                 if document.metadata.expirationDate == nil {
@@ -206,28 +245,49 @@ struct DetailsEditor: View {
             if !document.metadata.type.isEmpty, document.folderID != nil {
                 Toggle("Remember this folder for the same type, owner and organization", isOn: $remember)
             }
-            if let issue { Text(issue).font(.callout) }
-            Button("Save details") {
-                Task {
-                    guard document.title.trimmed == document.title.safeLabel else { issue = "Use a short title without private identifiers or path characters."; return }
-                    guard let metadata = document.metadata.editedDates() else {
-                        issue = "Check the order of the issue and expiration dates."; return
-                    }
-                    if let year = document.metadata.year, !(1000...9999).contains(year) { issue = "Enter a four-digit year."; return }
-                    var edited = document
-                    edited.metadata = metadata
-                    do { try await library.saveDetails(edited, remember: remember); dismiss() }
-                    catch { issue = error.localizedDescription }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Original file").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(document.originalFilename).font(.body.weight(.medium)).textSelection(.enabled)
+                Text(document.created.formatted()).foregroundStyle(WispStyle.secondary)
+                if !document.metadata.languages.isEmpty { Text("Languages · " + document.metadata.languages.joined(separator: ", ")) }
+                if let bytes = document.current?.byteCount {
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                 }
-            }.buttonStyle(MediaButtonStyle(primary: true)).disabled(document.title.trimmed.isEmpty)
-            Divider()
-            Text("Original file").font(.headline)
-            Text(document.originalFilename).textSelection(.enabled)
-            Text(document.created.formatted()).foregroundStyle(WispStyle.secondary)
-            if !document.metadata.languages.isEmpty { Text("Languages · " + document.metadata.languages.joined(separator: ", ")) }
-            if let bytes = document.current?.byteCount {
-                Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
             }
+            .font(.subheadline).wispCard()
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
+                Button(action: save) {
+                    Text("Save details").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+                .disabled(document.title.trimmed.isEmpty)
+            }
+            .padding(.horizontal, WispStyle.Space.page).padding(.vertical, 12)
+            .background(WispStyle.paper)
+        }
+    }
+
+    private func save() {
+        Task {
+            guard document.title.trimmed == document.title.safeLabel else {
+                issue = "Use a short title without private identifiers or path characters."
+                return
+            }
+            guard let metadata = document.metadata.editedDates() else {
+                issue = "Check the order of the issue and expiration dates."
+                return
+            }
+            if let year = document.metadata.year, !(1000...9999).contains(year) {
+                issue = "Enter a four-digit year."
+                return
+            }
+            var edited = document
+            edited.metadata = metadata
+            do { try await library.saveDetails(edited, remember: remember); dismiss() }
+            catch { issue = error.localizedDescription }
         }
     }
 

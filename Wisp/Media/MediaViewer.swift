@@ -91,10 +91,9 @@ struct MediaViewer: View {
             Button("Redact a copy", systemImage: "rectangle.fill") { route = .redact }
             Button("Print", systemImage: "printer") { printPDF(source) }
         } label: {
-            Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold))
-                .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap).contentShape(Rectangle())
+            MediaGlyph("ellipsis")
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .plainMenu()
         .accessibilityLabel("Page and export tools")
     }
 
@@ -155,13 +154,13 @@ private struct PageOrganizer: View {
     var body: some View {
         MediaPanel(title: "Edit pages", close: { if changed { confirmDiscard = true } else { dismiss() } }) {
             ScrollView {
-                LazyVStack(spacing: 0) {
+                LazyVStack(spacing: 12) {
                     ForEach(Array(edits.enumerated()), id: \.element.id) { offset, edit in
                         row(edit, at: offset)
-                        Divider()
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, WispStyle.Space.page)
+                .padding(.vertical, 8)
             }
             Divider()
             if protectedSource && changed {
@@ -181,18 +180,19 @@ private struct PageOrganizer: View {
                 }
                 #else
                 ContinuityScanButton(label: "Scan with iPhone", receive: { data in append { [data] } },
-                                     fromFinder: { showFiles = true }).frame(width: 142, height: 44).wispOutline()
+                                     fromFinder: { showFiles = true }).frame(width: 142, height: 44)
+                    .background(WispStyle.surface, in: Capsule())
                 #endif
                 Spacer()
-                Button("Reset") { reset() }.buttonStyle(.plain).disabled(!changed)
-                Button("Save") { save() }.buttonStyle(MediaButtonStyle(primary: true)).disabled(!changed)
+                Button("Reset") { reset() }.buttonStyle(WispButtonStyle()).disabled(!changed)
+                Button("Save") { save() }.buttonStyle(WispButtonStyle(primary: true)).disabled(!changed)
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
         .disabled(task != nil)
         .interactiveDismissDisabled(changed || task != nil)
-        .overlay { if task != nil { ProgressView().padding().wispOutline() } }
+        .overlay { if task != nil { ProgressView().padding().wispSurface() } }
         .onAppear { if edits.isEmpty { reset() } }
         .onDisappear { task?.cancel() }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
@@ -224,10 +224,11 @@ private struct PageOrganizer: View {
     private func row(_ edit: PageEdit, at index: Int) -> some View {
         HStack(spacing: 0) {
             PageMiniature(data: source, password: key, edit: edit)
-                .frame(width: 60, height: 80).padding(.vertical, 10)
-            Text("\(index + 1)").font(.subheadline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+                .frame(width: 56, height: 76).padding(6)
+                .background(WispStyle.surface, in: RoundedRectangle(cornerRadius: 12))
+            Text("\(index + 1)").font(.subheadline.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
                 .padding(.leading, 8)
-            Spacer()
+            Spacer(minLength: 0)
             MediaIcon("Rotate page clockwise", "rotate.right") {
                 edits[index].turns = (edits[index].turns + 1) % 4
                 changed = true
@@ -243,7 +244,7 @@ private struct PageOrganizer: View {
             MediaIcon("Remove page", "trash") {
                 edits.remove(at: index)
                 changed = true
-            }.disabled(edits.count == 1)
+            }.foregroundStyle(.red).disabled(edits.count == 1)
         }
     }
 

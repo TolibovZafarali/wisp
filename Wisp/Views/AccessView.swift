@@ -54,8 +54,7 @@ struct AccessView: View {
             GeometryReader { proxy in
                 VaultArtwork().frame(width: min(proxy.size.width * 0.88, 510))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(LinearGradient(colors: [Color(red: 0.97, green: 0.97, blue: 1),
-                                                         Color(red: 0.91, green: 0.9, blue: 0.99)],
+                    .background(LinearGradient(colors: [Color(white: 0.98), Color(white: 0.91)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing),
                                 in: RoundedRectangle(cornerRadius: 25))
             }
@@ -127,7 +126,7 @@ struct AccessView: View {
             Button(action: back) {
                 Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
                     .frame(width: 44, height: 44)
-                    .background(Color(white: 0.96), in: Circle())
+                    .background(WispStyle.surface, in: Circle())
             }
             .buttonStyle(.plain).accessibilityLabel("Back")
             .keyboardShortcut(.cancelAction)
@@ -147,7 +146,7 @@ struct AccessView: View {
                     heading("Enter your PIN", "Use your four-digit Wisp PIN to unlock your vault.")
                     PINPad(digits: $digits, compact: compact)
                 } else {
-                    symbol("lock.fill")
+                    WispBadge("lock.fill")
                     heading("Vault locked", "Authenticate on this device to open Wisp.")
                 }
             case .options:
@@ -163,13 +162,13 @@ struct AccessView: View {
                     }
                 }
             case .key(.create):
-                symbol("key.fill")
+                WispBadge("key.fill")
                 heading("Save your recovery key", "Write it down or save it in a password manager. You’ll need it if you forget your PIN or restore a backup.")
                 RecoveryKeyCard(key: recovery)
                 Text("Wisp can’t show this key again after setup.")
                     .font(.footnote).foregroundStyle(WispStyle.secondary).multilineTextAlignment(.center)
             case .key(let flow):
-                symbol(flow == .restore ? "archivebox.fill" : "key.fill")
+                WispBadge(flow == .restore ? "archivebox.fill" : "key.fill")
                 recoveryFields(flow)
             case .pin, .confirm:
                 if case .pin = page {
@@ -192,13 +191,6 @@ struct AccessView: View {
             Text(subtitle).font(.body).foregroundStyle(error ? .red : WispStyle.secondary)
                 .lineSpacing(3).frame(maxWidth: 334)
         }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 28, weight: .medium))
-            .frame(width: 72, height: 72)
-            .background(Color(red: 0.94, green: 0.93, blue: 1), in: Circle())
-            .accessibilityHidden(true)
     }
 
     @ViewBuilder private func recoveryFields(_ flow: Flow) -> some View {
@@ -263,10 +255,13 @@ struct AccessView: View {
 
     private func primary(_ title: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            if library.busy { ProgressView().controlSize(.small).tint(.white) }
-            else { Text(title) }
+            Group {
+                if library.busy { ProgressView().controlSize(.small).tint(WispStyle.secondary) }
+                else { Text(title) }
+            }
+            .frame(maxWidth: .infinity)
         }
-        .buttonStyle(AccessButtonStyle())
+        .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
         .keyboardShortcut(.defaultAction)
         .disabled(!enabled)
     }

@@ -54,7 +54,9 @@ struct RootView: View {
         @Bindable var store = library
         Group {
             switch library.phase {
-            case .checking: ProgressView()
+            case .checking:
+                WispMark().frame(width: 64, height: 64)
+                    .overlay(alignment: .bottom) { ProgressView().offset(y: 46) }
             case .locked, .setup:
                 AccessView(requiresPIN: library.phase == .locked && library.vault.requiresPIN)
                     .id(library.phase)

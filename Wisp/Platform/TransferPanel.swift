@@ -156,23 +156,35 @@ struct TransferPanel: View {
     private var options: some View {
         FormPanel(title: "Export") {
             QuietMessage(title: item.filename, message: ByteCountFormatter.string(fromByteCount: Int64(item.bytes.count), countStyle: .file))
-            Text("This copy will be outside your encrypted vault.").foregroundStyle(WispStyle.secondary)
-            ActionRow("Save a copy", "square.and.arrow.down") { save = true }
+            Text("This copy will be outside your encrypted vault.")
+                .font(.subheadline).lineSpacing(3).foregroundStyle(WispStyle.secondary)
+                .padding(.bottom, 8)
+            Button { save = true } label: {
+                Label("Save a copy", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
             #if os(iOS)
-            ActionRow("Share", "square.and.arrow.up") { sharing = true }
+            Button { sharing = true } label: { shareLabel }
+                .buttonStyle(WispButtonStyle()).controlSize(.large)
             #else
-            ShareLink(item: item, preview: SharePreview(item.filename)) {
-                Label("Share", systemImage: "square.and.arrow.up")
-            }.buttonStyle(MediaButtonStyle())
+            ShareLink(item: item, preview: SharePreview(item.filename)) { shareLabel }
+                .buttonStyle(WispButtonStyle()).controlSize(.large)
             #endif
-            if let issue { Text(issue) }
+            if let issue { Text(issue).font(.callout).foregroundStyle(.red) }
         }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
         .fileExporter(isPresented: $save, document: item, contentType: item.type, defaultFilename: item.filename) { result in
             switch result {
             case .success: dismiss()
             case .failure: issue = "Could not save this file. Choose another location."
             }
         }
+    }
+
+    private var shareLabel: some View {
+        Label("Share", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
     }
 }
 

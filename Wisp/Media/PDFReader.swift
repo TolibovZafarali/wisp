@@ -143,7 +143,7 @@ struct PDFReader<Actions: View>: View {
                 reader.blockedAction = { [flag = $blockedAction] in flag.wrappedValue = true }
                 reader.displayMode = .singlePageContinuous
                 reader.displayDirection = .vertical
-                reader.backgroundColor = .white
+                reader.backgroundColor = .init(WispStyle.surface)
                 reader.pageShadowsEnabled = false
                 reader.document = document
                 reader.autoScales = true
@@ -161,6 +161,7 @@ struct PDFReader<Actions: View>: View {
             bar(reader, count: count, compact: true)
         }
         .frame(height: WispStyle.minimumTap)
+        .padding(.vertical, 4)
     }
 
     private func bar(_ reader: PDFView, count: Int, compact: Bool) -> some View {
@@ -179,10 +180,9 @@ struct PDFReader<Actions: View>: View {
                     Button("Zoom out") { reader.zoomOut(nil) }
                     Button("Fit page") { reader.autoScales = true }
                 } label: {
-                    Image(systemName: "plus.magnifyingglass").font(.system(size: 18))
-                        .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap)
+                    MediaGlyph("plus.magnifyingglass")
                 }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).accessibilityLabel("Zoom")
+                .plainMenu().accessibilityLabel("Zoom")
             } else {
                 MediaIcon("Zoom out", "minus.magnifyingglass") { reader.zoomOut(nil) }
                 MediaIcon("Zoom in", "plus.magnifyingglass") { reader.zoomIn(nil) }
@@ -207,12 +207,15 @@ struct PDFReader<Actions: View>: View {
                     .textFieldStyle(.plain).focused($focused)
                     .autocorrectionDisabled().writingToolsBehavior(.disabled).submitLabel(.search)
                     .onSubmit { focused = false }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 14)
                     .frame(minHeight: WispStyle.minimumTap)
+                    .background(WispStyle.surface, in: WispStyle.rectangle)
+                    .padding(.trailing, 4)
                 if searching { ProgressView().controlSize(.small) }
                 else if !term.isEmpty {
                     Text(matches.isEmpty ? "No match" : "\(match + 1)/\(matches.count)")
                         .font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+                        .foregroundStyle(WispStyle.secondary)
                         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 }
                 MediaIcon("Previous match", "chevron.up") { select(match - 1, in: reader) }.disabled(matches.isEmpty)
@@ -223,8 +226,10 @@ struct PDFReader<Actions: View>: View {
                     reader.clearSelection()
                 }
             }
+            .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
             if matches.indices.contains(match), matches[match].range == nil {
-                Text("Found in recognized text on this page").font(.footnote).padding(.horizontal, 10)
+                Text("Found in recognized text on this page").font(.footnote).foregroundStyle(WispStyle.secondary)
+                    .padding(.horizontal, 10).padding(.bottom, 6)
             }
             Divider()
         }

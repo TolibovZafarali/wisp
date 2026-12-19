@@ -1,11 +1,6 @@
 import SwiftUI
 
 extension View {
-    func wispField() -> some View {
-        textFieldStyle(.plain).autocorrectionDisabled().writingToolsBehavior(.disabled).padding(.horizontal, 12).padding(.vertical, 10)
-            .frame(minHeight: WispStyle.minimumTap).wispOutline()
-    }
-
     func wispPanel() -> some View {
         self.foregroundStyle(.black).tint(.black).background(.white)
             .preferredColorScheme(.light)
@@ -21,6 +16,17 @@ extension View {
     }
 }
 
+struct SelectionIndicator: View {
+    let selected: Bool
+
+    var body: some View {
+        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+            .font(.system(size: 23))
+            .foregroundStyle(selected ? WispStyle.ink : Color(white: 0.54))
+            .accessibilityHidden(true)
+    }
+}
+
 struct CheckStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button {
@@ -29,9 +35,9 @@ struct CheckStyle: ToggleStyle {
             HStack {
                 configuration.label.multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square").font(.title3)
+                SelectionIndicator(selected: configuration.isOn)
             }
-            .frame(minHeight: 42)
+            .frame(minHeight: WispStyle.minimumTap)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -43,7 +49,7 @@ struct SectionHeading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.title3.bold()).padding(.top, 14).accessibilityAddTraits(.isHeader)
+        Text(text).font(.title3.bold()).tracking(-0.35).padding(.top, 14).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -69,13 +75,33 @@ struct ActionRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 22)
-                Text(title).multilineTextAlignment(.leading)
+                Image(systemName: icon).font(.title3.weight(.medium)).frame(width: 24)
+                    .accessibilityHidden(true)
+                Text(title).font(.body.weight(.semibold)).multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.medium))
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                    .foregroundStyle(WispStyle.secondary).accessibilityHidden(true)
             }
-            .frame(minHeight: 48).contentShape(Rectangle())
+            .padding(.horizontal, 16).padding(.vertical, 10)
+            .frame(minHeight: 54).wispSurface()
         }.buttonStyle(.plain)
+    }
+}
+
+struct PanelHeader: View {
+    let title: String
+    let close: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title).font(.title.bold()).tracking(-0.7)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            MediaIcon("Close", "xmark", action: close)
+        }
+        .padding(.horizontal, WispStyle.Space.page)
+        .padding(.vertical, 12)
     }
 }
 
@@ -85,16 +111,12 @@ struct FormPanel<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                MediaIcon("Close", "xmark") { dismiss() }
-            }.padding(.horizontal, 22).padding(.vertical, 8)
-            Divider()
+            PanelHeader(title: title) { dismiss() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 13) { content() }
+                VStack(alignment: .leading, spacing: 12) { content() }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(22)
+                    .padding(.horizontal, WispStyle.Space.page)
+                    .padding(.top, 4).padding(.bottom, 24)
             }.scrollDismissesKeyboard(.interactively)
         }.toggleStyle(CheckStyle()).wispPanel()
     }
@@ -107,6 +129,6 @@ struct QuietMessage: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.headline)
             Text(message).foregroundStyle(WispStyle.secondary).fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 22)
+        }.wispCard()
     }
 }

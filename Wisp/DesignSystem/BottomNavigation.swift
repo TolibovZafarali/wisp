@@ -26,14 +26,16 @@ struct BottomNavigation: View {
                     tab(item)
                 }
             }
-            .wispOutline()
+            .padding(.horizontal, 5)
+            .background(WispStyle.surface, in: Capsule())
 
             Button(action: onScan) {
                 Image(systemName: "doc.viewfinder")
                     .font(.system(size: WispStyle.Icon.scan, weight: .medium))
                     .foregroundStyle(WispStyle.paper)
                     .frame(width: WispStyle.barHeight, height: WispStyle.barHeight)
-                    .background(WispStyle.ink, in: WispStyle.rectangle)
+                    .background(WispStyle.ink, in: Circle())
+                    .contentShape(Circle())
             }
             .accessibilityLabel("Scan document")
             .accessibilityIdentifier("scan")
@@ -60,6 +62,14 @@ struct BottomNavigation: View {
                     .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, minHeight: WispStyle.barHeight)
+            .foregroundStyle(selected ? WispStyle.ink : WispStyle.secondary)
+            .background {
+                if selected {
+                    Capsule().fill(WispStyle.paper)
+                        .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
+                        .padding(.vertical, 5)
+                }
+            }
             .contentShape(Rectangle())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])

@@ -26,15 +26,12 @@ struct HomeView: View {
     private var searchingText: Bool { !browser.query.trimmed.isEmpty }
     private var title: String {
         if let folder = library.state.folder(browser.folderID) { return folder.name }
-        #if os(iOS)
-        if main { return "Wisp" }
-        #endif
         return browser.destination.rawValue
     }
 
     private var section: String? {
         if searchingText || browser.filters.isActive { return "Results" }
-        if main { return "Recent" }
+        if main && library.state.documents.contains(where: { $0.deleted == nil }) { return "Recent" }
         return nil
     }
 
@@ -114,11 +111,12 @@ struct HomeView: View {
                             if main && !searchingText && !browser.filters.isActive &&
                                 library.state.active.contains(where: \.needsReview) {
                                 ActionRow("Needs Review", "tray") { browser.go(.review) }
-                                Divider()
+                                    .padding(.top, 12)
                             }
                             if let section, !(scrollsHeader && searchFocused) {
                                 Text(section)
-                                    .font(WispStyle.Typography.section).accessibilityAddTraits(.isHeader)
+                                    .font(WispStyle.Typography.section).tracking(-0.45)
+                                    .accessibilityAddTraits(.isHeader)
                                     .padding(.top, WispStyle.Space.sectionTop)
                                     .padding(.bottom, WispStyle.Space.sectionBottom)
                             }
@@ -148,13 +146,15 @@ struct HomeView: View {
                             else { nav.go(.home) }
                         }
                     }
-                    Text(title)
-                        #if os(iOS)
-                        .font(.system(size: main ? titleSize : min(titleSize, 30), weight: .bold))
-                        #else
-                        .font(.system(size: 26, weight: .bold))
-                        #endif
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    #if os(iOS)
+                    if main {
+                        WispWordmark(size: min(titleSize, 56))
+                    } else {
+                        pageTitle.font(.title.bold())
+                    }
+                    #else
+                    pageTitle.font(.system(size: 26, weight: .bold))
+                    #endif
                     Spacer(minLength: 0)
                     if browser.destination == .folders {
                         MediaIcon("New folder", "folder.badge.plus") { nav.show(.folder(Folder(name: "", parent: nav.folderID))) }
@@ -179,13 +179,18 @@ struct HomeView: View {
                     }
                     .disabled(searching)
                     Spacer()
-                    Text("\(nav.selected.count) selected")
+                    Text("\(nav.selected.count) selected").fontWeight(.medium).foregroundStyle(WispStyle.secondary)
                     Spacer()
                     Button("Done") { nav.finishSelection() }
                 }.font(.subheadline.bold()).buttonStyle(.plain).padding(.vertical, 12)
             }
             if section == nil { Spacer().frame(height: 14) }
         }.padding(.top, WispStyle.Space.headerTop)
+    }
+
+    private var pageTitle: some View {
+        Text(title).tracking(-0.8).fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private func rows(height: CGFloat) -> some View {
@@ -200,7 +205,7 @@ struct HomeView: View {
         else if docs.isEmpty && folders.isEmpty {
             empty
         } else {
-            LazyVGrid(columns: layout, alignment: .leading, spacing: 0) {
+            LazyVGrid(columns: layout, alignment: .leading, spacing: browser.grid ? 18 : 0) {
                 if browser.destination == .favorites && !searchingText {
                     FavoriteRows(documents: docs, folders: folders)
                 } else {
@@ -213,28 +218,59 @@ struct HomeView: View {
 
     @ViewBuilder private var empty: some View {
         if searchingText || browser.filters.isActive {
-            QuietMessage(title: "No matching documents", message: "Try another search or change the filters.")
-            ForEach(suggestions, id: \.self) { word in
-                ActionRow(word, "magnifyingglass") { browser.query = word }
+            VStack(spacing: 10) {
+                emptyMessage("No matching documents", "Try another search or change the filters.", "magnifyingglass")
+                ForEach(suggestions, id: \.self) { word in
+                    ActionRow(word, "magnifyingglass") { browser.query = word }
+                }
+                Button("Clear search and filters") { browser.filters = Filters(); browser.query = "" }
+                    .buttonStyle(WispButtonStyle())
             }
-            Button("Clear search and filters") { browser.filters = Filters(); browser.query = "" }.buttonStyle(.plain)
         } else if main || browser.destination == .folders {
-            QuietMessage(title: "No documents yet", message: "Scan a document or import a file to get started.")
-            ActionRow("Import files", "square.and.arrow.down") { browser.pickFiles = true }
-            ActionRow("Choose photos", "photo") { browser.pickPhotos = true }
-            #if os(iOS)
-            @Bindable var nav = browser
-            Toggle("Review imports to add instructions", isOn: $nav.reviewImports)
-                .toggleStyle(CheckStyle()).font(.subheadline)
-            #endif
+            VStack(spacing: 10) {
+                emptyMessage("No documents yet", "Scan a document or import a file to get started.", "folder")
+                Button { browser.pickFiles = true } label: {
+                    Label("Import files", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WispButtonStyle(primary: true)).controlSize(.large)
+                Button { browser.pickPhotos = true } label: {
+                    Label("Choose photos", systemImage: "photo").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(WispButtonStyle()).controlSize(.large)
+                #if os(iOS)
+                @Bindable var nav = browser
+                Toggle("Review imports to add instructions", isOn: $nav.reviewImports)
+                    .toggleStyle(CheckStyle()).font(.subheadline)
+                #endif
+            }
+            .frame(maxWidth: 360).frame(maxWidth: .infinity)
         } else {
             switch browser.destination {
-            case .favorites: QuietMessage(title: "No favorites yet", message: "Favorite a folder or document to keep it here.")
-            case .opened: QuietMessage(title: "No recently opened documents", message: "Documents appear here when you open them.")
-            case .review: QuietMessage(title: "Nothing to review", message: "Your filing is up to date.")
-            default: QuietMessage(title: "No deleted documents", message: "Deleted documents are kept here for 30 days.")
+            case .favorites: emptyMessage("No favorites yet", "Favorite a folder or document to keep it here.", "star")
+            case .opened: emptyMessage("No recently opened documents", "Documents appear here when you open them.", "clock")
+            case .review: emptyMessage("Nothing to review", "Your filing is up to date.", "checkmark")
+            default: emptyMessage("No deleted documents", "Deleted documents are kept here for 30 days.", "trash")
             }
         }
+    }
+
+    private func emptyMessage(_ title: String, _ message: String, _ icon: String) -> some View {
+        VStack(spacing: 10) {
+            #if os(iOS)
+            if main && !searchingText && !browser.filters.isActive && !scrollsHeader {
+                VaultArtwork().frame(width: 184)
+            } else {
+                WispBadge(icon).padding(.bottom, 8)
+            }
+            #else
+            WispBadge(icon).padding(.bottom, 8)
+            #endif
+            Text(title).font(.title2.bold()).tracking(-0.5).accessibilityAddTraits(.isHeader)
+            Text(message).lineSpacing(3).foregroundStyle(WispStyle.secondary).frame(maxWidth: 290)
+        }
+        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 22)
     }
 
     private func rowInset(in height: CGFloat, count: Int) -> CGFloat {
@@ -290,10 +326,7 @@ struct LibraryMenu: View {
             Button("Settings", systemImage: "gearshape") { nav.show(.settings) }
             Button("Lock vault", systemImage: "lock") { library.lock() }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: WispStyle.Icon.menu, weight: .bold))
-                .frame(width: WispStyle.minimumTap, height: WispStyle.minimumTap, alignment: .trailing)
-                .contentShape(Rectangle())
+            MediaGlyph("ellipsis")
         }.plainMenu().accessibilityLabel("More options").accessibilityIdentifier("libraryMenu")
     }
 }

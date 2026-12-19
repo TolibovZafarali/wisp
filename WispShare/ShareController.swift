@@ -137,20 +137,21 @@ private struct InboxView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Wisp").font(.title.bold())
+            WispWordmark(size: 26)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if batch.filenames.isEmpty {
                         Text("Share up to 25 supported files at a time.")
                     } else {
                         Text(issue ?? "Save an encrypted copy. Unlock Wisp to finish importing.")
+                            .foregroundStyle(issue == nil ? Color.black : .red)
                             .fixedSize(horizontal: false, vertical: true)
                         if batch.filenames.count > 1 {
                             Text("All files").font(.headline)
                         }
                         InstructionField(text: $instructions, identifier: "share.instructions")
                         Text("Wisp processes instructions on device and keeps them encrypted while waiting.")
-                            .font(.footnote).foregroundStyle(Color(white: 0.31))
+                            .font(.footnote).foregroundStyle(WispStyle.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         if batch.filenames.count > 1 { individualFields }
                     }
@@ -159,15 +160,13 @@ private struct InboxView: View {
             }.scrollDismissesKeyboard(.interactively)
             HStack {
                 Button(queued == 0 ? "Cancel" : "Done", action: finish)
-                Spacer()
+                    .buttonStyle(WispButtonStyle())
                 Button(action: save) {
                     Text(busy ? "Saving…" : (issue == nil ? "Save to Wisp" : "Retry failed files"))
-                        .fontWeight(.semibold).foregroundStyle(.white)
-                        .padding(.horizontal, 16).frame(minHeight: 44)
-                        .background(.black, in: RoundedRectangle(cornerRadius: 7))
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(WispButtonStyle(primary: true))
                 .disabled(!canSave)
-                .opacity(canSave ? 1 : 0.45)
             }
         }
         .disabled(busy)
@@ -178,24 +177,26 @@ private struct InboxView: View {
     @ViewBuilder private var individualFields: some View {
         Text("Individual instructions replace the ones above for that file.")
             .font(.footnote).fixedSize(horizontal: false, vertical: true)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 8) {
             ForEach(batch.remaining, id: \.self) { index in
                 Button {
                     if !expanded.insert(index).inserted { expanded.remove(index) }
                 } label: {
                     HStack {
                         Text("\(index + 1). \(batch.filenames[index])")
-                            .lineLimit(1).truncationMode(.middle)
+                            .font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         if let text = overrides[index], !InstructionField.isValid(text) {
-                            Text("Too long").font(.footnote.weight(.medium))
+                            Text("Too long").font(.footnote.weight(.medium)).foregroundStyle(.red)
                         } else if !(overrides[index] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text("Custom").font(.footnote.weight(.medium))
                         }
                         Image(systemName: expanded.contains(index) ? "chevron.up" : "chevron.down")
-                            .font(.footnote)
+                            .font(.footnote.bold()).foregroundStyle(WispStyle.secondary)
                     }
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    .wispSurface()
                 }
                 if expanded.contains(index) {
                     InstructionField(text: Binding(get: { overrides[index] ?? "" }, set: { overrides[index] = $0 }),
